@@ -51,16 +51,22 @@ extension ServiceStorage.Kind {
 
 // MARK: Usage
 
-/// The usage cards side by side, two to a screen; the rest swipe in from
-/// the trailing edge, where a sliver of the next one shows.
+/// The usage cards side by side: two to a phone screen, more as the
+/// screen widens, the rest swiping in from the trailing edge, where a
+/// sliver of the next one shows. Wide enough, all of them fill the row.
 struct UsageCarousel: View {
     let stats: [UsageStat]
     /// Opens the usage history when a card is tapped.
     var link: ApplicationUsageLink?
 
     private let spacing: CGFloat = 12
-    /// How much of the third card shows.
+    /// How much of the next card shows, gap included, while there are
+    /// more to scroll to.
     private let peek: CGFloat = 28
+    /// The widest a card gets while there are more cards than fit. A phone
+    /// shows two and the start of a third; a wider screen shows more
+    /// rather than stretching two across it.
+    private let maxCardWidth: CGFloat = 280
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -68,7 +74,7 @@ struct UsageCarousel: View {
                 ForEach(stats) { stat in
                     card(stat)
                         .containerRelativeFrame(.horizontal) { length, _ in
-                            (length - spacing - peek) / 2
+                            Self.cardWidth(in: length, cards: stats.count, spacing: spacing, peek: peek, max: maxCardWidth)
                         }
                 }
             }
@@ -76,9 +82,26 @@ struct UsageCarousel: View {
         }
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        // Every card in view: nothing to scroll, so nothing to bounce.
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // The cards run out to the screen edge instead of stopping at the
         // list's margin.
         .scrollClipDisabled()
+    }
+
+    /// The width of each card in a row `length` wide: the fewest cards in
+    /// view (at least two) that keeps each within `max`, with a peek of
+    /// the next. Once every card is in view they share the whole row, past
+    /// `max` if need be, so the row never ends short of the screen.
+    static func cardWidth(in length: CGFloat, cards: Int, spacing: CGFloat, peek: CGFloat, max: CGFloat) -> CGFloat {
+        let all = Swift.max(cards, 1)
+        func width(showing count: Int) -> CGFloat {
+            // The peek takes in the gap before the card it shows.
+            (length - spacing * CGFloat(count - 1) - (count < all ? peek : 0)) / CGFloat(count)
+        }
+        var count = Swift.min(2, all)
+        while count < all, width(showing: count) > max { count += 1 }
+        return Swift.max(width(showing: count), 0)
     }
 
     @ViewBuilder private func card(_ stat: UsageStat) -> some View {
