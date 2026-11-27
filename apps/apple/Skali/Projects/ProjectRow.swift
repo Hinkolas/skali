@@ -309,6 +309,7 @@ extension View {
 
 private struct ProjectRowsWidth: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.windowResizes) private var windowResizes
     @State private var width = ProjectRowWidth.compact
     @State private var measured = false
 
@@ -316,16 +317,19 @@ private struct ProjectRowsWidth: ViewModifier {
         content
             .onGeometryChange(for: ProjectRowWidth.self) { ProjectRowWidth(listWidth: $0.size.width) } action: { new in
                 // The first measurement sets the rows as the list appears.
-                // Later ones come from the list resizing (the iPad sidebar
-                // shown or hidden, Split View, rotation), where the system
-                // swaps the frame in one step: the rows ease into their
-                // new layout instead of jumping with it.
-                guard measured else {
-                    measured = true
+                // Later ones come from the list resizing. Inside a window
+                // that keeps its size (the iPad sidebar shown or hidden),
+                // the rows ease into their new layout with the list. With
+                // the window (the iPhone Duo folded or unfolded, rotation),
+                // they take it at once, as the display they move to
+                // would have shown them.
+                let eases = measured && windowResizes?.resizedRecently() != true
+                measured = true
+                if eases {
+                    withAnimation(.smooth(duration: 0.35)) { width = new }
+                } else {
                     width = new
-                    return
                 }
-                withAnimation(.smooth(duration: 0.35)) { width = new }
             }
             .environment(\.projectRowWidth, dynamicTypeSize.isAccessibilitySize ? .compact : width)
     }
