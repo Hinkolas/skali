@@ -219,6 +219,7 @@ private struct ProjectOverviewScreen: View {
                         .disabled(!canRestart)
                 }
                 Section {
+                    ProjectPinButton(project: model.project)
                     Button("Open in Studio", systemImage: "safari") { openURL(model.studioURL()) }
                 }
                 if let environment = model.environment {

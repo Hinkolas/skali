@@ -46,6 +46,14 @@ final class ClusterSession {
     /// opening the project again shows the same one.
     var environmentChoices: [String: String] = [:]
 
+    /// The projects pinned to the top of the list and to the iPad
+    /// sidebar, by id, in the order they were pinned. Kept per account on
+    /// this device; demo sessions keep them in memory only.
+    private(set) var pinnedProjectIDs: [String] {
+        didSet { pinDefaults?.set(pinnedProjectIDs, forKey: pinKey) }
+    }
+    private let pinDefaults: UserDefaults?
+
     /// Every account's name by id, for the actors of runs; read once.
     private(set) var directory: [String: DirectoryUser] = [:]
     private var directoryLoaded = false
@@ -56,11 +64,14 @@ final class ClusterSession {
     init(
         account: ClusterAccount, api: any ClusterAPI,
         reauthenticate: @escaping () async throws -> Void,
-        onUnauthorized: @escaping () -> Void
+        onUnauthorized: @escaping () -> Void,
+        pinDefaults: UserDefaults? = nil
     ) {
         self.account = account
         self.api = api
         self.user = account.user
+        self.pinDefaults = pinDefaults
+        self.pinnedProjectIDs = pinDefaults?.stringArray(forKey: Self.pinKey(for: account.id)) ?? []
         self.reauthenticate = reauthenticate
         self.onUnauthorized = onUnauthorized
     }
@@ -71,8 +82,10 @@ final class ClusterSession {
         async let meta = try? api.systemMeta()
         async let session = try? api.currentSession()
         do {
-            projects = try await api.projects()
+            let loaded = try await api.projects()
+            projects = loaded
             projectsError = nil
+            prunePins(keeping: loaded)
         } catch {
             if handleUnauthorized(error) { return }
             projectsError = error.localizedDescription
@@ -256,6 +269,41 @@ final class ClusterSession {
             _ = handleUnauthorized(error)
         }
     }
+
+    // MARK: Pins
+
+    /// The pinned projects the list has, in pin order.
+    var pinnedProjects: [Project] {
+        guard let projects else { return [] }
+        return pinnedProjectIDs.compactMap { id in projects.first { $0.id == id } }
+    }
+
+    func isPinned(_ project: Project) -> Bool {
+        pinnedProjectIDs.contains(project.id)
+    }
+
+    func setPinned(_ pinned: Bool, _ project: Project) {
+        if pinned {
+            guard !isPinned(project) else { return }
+            pinnedProjectIDs.append(project.id)
+        } else {
+            pinnedProjectIDs.removeAll { $0 == project.id }
+        }
+    }
+
+    /// Forgets the pins of projects that are gone (deleted, or no longer
+    /// visible to the account) once a list has been read.
+    private func prunePins(keeping projects: [Project]) {
+        let ids = Set(projects.map(\.id))
+        let kept = pinnedProjectIDs.filter(ids.contains)
+        if kept != pinnedProjectIDs { pinnedProjectIDs = kept }
+    }
+
+    static func pinKey(for account: ClusterAccount.ID) -> String {
+        "projects.pinned.\(account.uuidString)"
+    }
+
+    private var pinKey: String { Self.pinKey(for: account.id) }
 
     // MARK: Changes
 

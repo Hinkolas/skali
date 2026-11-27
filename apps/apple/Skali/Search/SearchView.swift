@@ -8,11 +8,8 @@ struct SearchView: View {
     @State private var query = ""
 
     var body: some View {
-        List(results) { project in
-            NavigationLink(value: project) {
-                ProjectRow(project: project)
-            }
-        }
+        List(results) { ProjectLink(project: $0) }
+            .projectRowsFollowWidth()
         .overlay {
             if !query.isEmpty && results.isEmpty {
                 ContentUnavailableView.search(text: query)

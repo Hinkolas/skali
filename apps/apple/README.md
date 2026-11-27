@@ -66,6 +66,9 @@ Launch arguments (Edit Scheme > Run > Arguments):
   default is a roomy store at the 256 MB default.
 - `-SkaliTab settings` (Debug builds only) opens on the given tab: `projects`,
   `settings` or `search`.
+- `-SkaliPinned nordlicht-api,birefnet-proxy` (Debug builds only) pins
+  those projects once the list has loaded: the Pinned section on top of the
+  list, and the sidebar's quick links on iPad.
 - `-SkaliProject birefnet-proxy` (Debug builds only) opens the project with
   that name once the list has loaded; `-SkaliProjectRoute deployments` (or
   `backups`, or a service as `application:<key>`, `database:<key>` or

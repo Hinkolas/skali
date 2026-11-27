@@ -72,7 +72,8 @@ final class AppModel {
         session = ClusterSession(
             account: account, api: api(for: account),
             reauthenticate: { [weak self] in try await self?.reauthenticate(account) },
-            onUnauthorized: { [weak self] in self?.forget(account) })
+            onUnauthorized: { [weak self] in self?.forget(account) },
+            pinDefaults: isDemo ? nil : .standard)
         persist()
     }
 
@@ -84,6 +85,7 @@ final class AppModel {
 
     private func forget(_ account: ClusterAccount) {
         try? keychain.removeToken(for: account.id.uuidString)
+        UserDefaults.standard.removeObject(forKey: ClusterSession.pinKey(for: account.id))
         accounts.removeAll { $0.id == account.id }
         if session?.account.id == account.id {
             session = nil
