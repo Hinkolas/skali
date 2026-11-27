@@ -86,6 +86,7 @@ final class AppModel {
     private func forget(_ account: ClusterAccount) {
         try? keychain.removeToken(for: account.id.uuidString)
         UserDefaults.standard.removeObject(forKey: ClusterSession.pinKey(for: account.id))
+        UserDefaults.standard.removeObject(forKey: ClusterSession.recentKey(for: account.id))
         accounts.removeAll { $0.id == account.id }
         if session?.account.id == account.id {
             session = nil

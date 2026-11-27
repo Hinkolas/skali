@@ -69,6 +69,9 @@ Launch arguments (Edit Scheme > Run > Arguments):
 - `-SkaliPinned nordlicht-api,birefnet-proxy` (Debug builds only) pins
   those projects once the list has loaded: the Pinned section on top of the
   list, and the sidebar's quick links on iPad.
+  `-SkaliRecent almatar-web,eplan-b1` marks projects as opened lately,
+  the first the latest: the sidebar's Recent section on iPad, and the top
+  of Search before anything is typed.
 - `-SkaliProject birefnet-proxy` (Debug builds only) opens the project with
   that name once the list has loaded; `-SkaliProjectRoute deployments` (or
   `backups`, or a service as `application:<key>`, `database:<key>` or

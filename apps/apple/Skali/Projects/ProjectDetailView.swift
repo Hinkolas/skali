@@ -14,6 +14,10 @@ enum ProjectRoute: Hashable {
 /// and settings. The environment is picked in the navigation bar.
 struct ProjectDetailView: View {
     let project: Project
+    /// Whether opening the project moves it to the front of the recent
+    /// projects. The sidebar's own recent entries leave the order alone,
+    /// so moving between them does not reshuffle the list under the finger.
+    var countsAsVisit = true
 
     @Environment(AppModel.self) private var app
     @Environment(ClusterSession.self) private var session
@@ -21,6 +25,7 @@ struct ProjectDetailView: View {
     var body: some View {
         ProjectOverviewScreen(model: app.projectModel(for: project, in: session))
             .id(project.id)
+            .onAppear { if countsAsVisit { session.noteOpened(project) } }
     }
 }
 

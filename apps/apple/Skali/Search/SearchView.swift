@@ -1,15 +1,31 @@
 import SkaliKit
 import SwiftUI
 
-/// Search across the selected cluster's projects. Projects are what there
-/// is to find today; services and environments join once their screens exist.
+/// Search across the selected cluster's projects, with the recent ones
+/// first until something is typed. Projects are what there is to find
+/// today; services and environments join once their screens exist.
 struct SearchView: View {
     @Environment(ClusterSession.self) private var session
     @State private var query = ""
 
     var body: some View {
-        List(results) { ProjectLink(project: $0) }
-            .projectRowsFollowWidth()
+        List {
+            // Before anything is typed, the projects opened lately lead,
+            // as search screens offer recents; on iPhone, without the
+            // iPad sidebar, this is where they are.
+            let recent = query.isEmpty ? session.recentProjects : []
+            if recent.isEmpty {
+                ForEach(results) { ProjectLink(project: $0) }
+            } else {
+                Section("Recent") {
+                    ForEach(recent) { ProjectLink(project: $0) }
+                }
+                Section("All Projects") {
+                    ForEach(results) { ProjectLink(project: $0) }
+                }
+            }
+        }
+        .projectRowsFollowWidth()
         .overlay {
             if !query.isEmpty && results.isEmpty {
                 ContentUnavailableView.search(text: query)

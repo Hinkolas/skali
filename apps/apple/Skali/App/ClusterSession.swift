@@ -50,7 +50,13 @@ final class ClusterSession {
     /// sidebar, by id, in the order they were pinned. Kept per account on
     /// this device; demo sessions keep them in memory only.
     private(set) var pinnedProjectIDs: [String] {
-        didSet { pinDefaults?.set(pinnedProjectIDs, forKey: pinKey) }
+        didSet { pinDefaults?.set(pinnedProjectIDs, forKey: Self.pinKey(for: account.id)) }
+    }
+    /// The projects opened lately, by id, the latest first. Kept like the
+    /// pins, and longer than the sidebar shows, so unpinning one or
+    /// losing one to a deletion still leaves enough.
+    private(set) var recentProjectIDs: [String] {
+        didSet { pinDefaults?.set(recentProjectIDs, forKey: Self.recentKey(for: account.id)) }
     }
     private let pinDefaults: UserDefaults?
 
@@ -72,6 +78,7 @@ final class ClusterSession {
         self.user = account.user
         self.pinDefaults = pinDefaults
         self.pinnedProjectIDs = pinDefaults?.stringArray(forKey: Self.pinKey(for: account.id)) ?? []
+        self.recentProjectIDs = pinDefaults?.stringArray(forKey: Self.recentKey(for: account.id)) ?? []
         self.reauthenticate = reauthenticate
         self.onUnauthorized = onUnauthorized
     }
@@ -270,7 +277,7 @@ final class ClusterSession {
         }
     }
 
-    // MARK: Pins
+    // MARK: Pins and recents
 
     /// The pinned projects the list has, in pin order.
     var pinnedProjects: [Project] {
@@ -291,19 +298,44 @@ final class ClusterSession {
         }
     }
 
-    /// Forgets the pins of projects that are gone (deleted, or no longer
-    /// visible to the account) once a list has been read.
+    /// The projects opened lately that are not pinned, the latest first:
+    /// the pins already have their own place.
+    var recentProjects: [Project] {
+        guard let projects else { return [] }
+        let recent = recentProjectIDs.filter { !pinnedProjectIDs.contains($0) }
+        return Array(recent.compactMap { id in projects.first { $0.id == id } }.prefix(Self.recentShown))
+    }
+
+    /// Notes that the project was opened: it leads the recent projects.
+    func noteOpened(_ project: Project) {
+        guard recentProjectIDs.first != project.id else { return }
+        var ids = recentProjectIDs.filter { $0 != project.id }
+        ids.insert(project.id, at: 0)
+        recentProjectIDs = Array(ids.prefix(Self.recentKept))
+    }
+
+    /// How many recent projects the sidebar and search show, and how many
+    /// are remembered.
+    static let recentShown = 5
+    private static let recentKept = 20
+
+    /// Forgets the pins and recents of projects that are gone (deleted, or
+    /// no longer visible to the account) once a list has been read.
     private func prunePins(keeping projects: [Project]) {
         let ids = Set(projects.map(\.id))
-        let kept = pinnedProjectIDs.filter(ids.contains)
-        if kept != pinnedProjectIDs { pinnedProjectIDs = kept }
+        let pins = pinnedProjectIDs.filter(ids.contains)
+        if pins != pinnedProjectIDs { pinnedProjectIDs = pins }
+        let recents = recentProjectIDs.filter(ids.contains)
+        if recents != recentProjectIDs { recentProjectIDs = recents }
     }
 
     static func pinKey(for account: ClusterAccount.ID) -> String {
         "projects.pinned.\(account.uuidString)"
     }
 
-    private var pinKey: String { Self.pinKey(for: account.id) }
+    static func recentKey(for account: ClusterAccount.ID) -> String {
+        "projects.recent.\(account.uuidString)"
+    }
 
     // MARK: Changes
 
