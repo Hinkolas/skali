@@ -19,19 +19,22 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationDestination(for: SettingsRoute.self) { route in
-            switch route {
-            case .account: AccountView()
-            case .users: UsersView()
-            case .user(let id): UserDetailView(id: id)
-            case .nodes: NodesView()
-            case .node(let name): NodeDetailView(name: name)
-            case .databases: DatabasePoolsView()
-            case .pool(let name): DatabasePoolView(name: name)
-            case .objectStorage: ObjectStorageView()
-            case .volumeSize: VolumeSizeView()
-            case .backups: BackupsView()
-            case .softwareUpdate: SoftwareUpdateView()
+            Group {
+                switch route {
+                case .account: AccountView()
+                case .users: UsersView()
+                case .user(let id): UserDetailView(id: id)
+                case .nodes: NodesView()
+                case .node(let name): NodeDetailView(name: name)
+                case .databases: DatabasePoolsView()
+                case .pool(let name): DatabasePoolView(name: name)
+                case .objectStorage: ObjectStorageView()
+                case .volumeSize: VolumeSizeView()
+                case .backups: BackupsView()
+                case .softwareUpdate: SoftwareUpdateView()
+                }
             }
+            .animatesResize()
         }
         .task { await session.loadSystem() }
         .refreshable { await session.loadSystem() }

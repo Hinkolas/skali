@@ -45,9 +45,10 @@ struct ApplicationServiceView: View {
             }
         }
         .toolbar { menu }
-        .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model) }
+        .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model).animatesResize() }
         .navigationDestination(for: ApplicationUsageLink.self) { _ in
             ApplicationUsageView(key: key, spec: spec, model: model)
+                .animatesResize()
         }
         .alert("Could Not Restart", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
             Button("OK") {}

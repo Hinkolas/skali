@@ -47,13 +47,16 @@ private struct ProjectOverviewScreen: View {
                 model, title: model.project.label, subtitle: model.summary, dot: model.health?.tint, followsStatus: true)
             .toolbar { toolbar }
             .navigationDestination(for: ProjectRoute.self) { route in
-                switch route {
-                case .deployments: DeploymentsView(model: model)
-                case .backups: ProjectBackupsView(model: model)
-                case .run(let id): RunDetailView(runID: id, model: model)
-                case .service(let kind, let key): ServicePage(kind: kind, key: key, model: model)
-                default: ProjectRoutePlaceholder(route: route)
+                Group {
+                    switch route {
+                    case .deployments: DeploymentsView(model: model)
+                    case .backups: ProjectBackupsView(model: model)
+                    case .run(let id): RunDetailView(runID: id, model: model)
+                    case .service(let kind, let key): ServicePage(kind: kind, key: key, model: model)
+                    default: ProjectRoutePlaceholder(route: route)
+                    }
                 }
+                .animatesResize()
             }
             .sheet(isPresented: $showingStorage) {
                 if let environment = model.environment {
@@ -80,7 +83,7 @@ private struct ProjectOverviewScreen: View {
                     DeleteEnvironmentSheet(environment: environment, model: model)
                 }
             }
-            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model) }
+            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model).animatesResize() }
             .alert(failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
                 Button("OK") {}
             } message: {

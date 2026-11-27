@@ -310,11 +310,22 @@ extension View {
 private struct ProjectRowsWidth: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width = ProjectRowWidth.compact
+    @State private var measured = false
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: ProjectRowWidth.self) { ProjectRowWidth(listWidth: $0.size.width) } action: {
-                width = $0
+            .onGeometryChange(for: ProjectRowWidth.self) { ProjectRowWidth(listWidth: $0.size.width) } action: { new in
+                // The first measurement sets the rows as the list appears.
+                // Later ones come from the list resizing (the iPad sidebar
+                // shown or hidden, Split View, rotation), where the system
+                // swaps the frame in one step: the rows ease into their
+                // new layout instead of jumping with it.
+                guard measured else {
+                    measured = true
+                    width = new
+                    return
+                }
+                withAnimation(.smooth(duration: 0.35)) { width = new }
             }
             .environment(\.projectRowWidth, dynamicTypeSize.isAccessibilitySize ? .compact : width)
     }

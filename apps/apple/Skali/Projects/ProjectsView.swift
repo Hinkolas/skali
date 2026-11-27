@@ -14,7 +14,7 @@ struct ProjectsView: View {
             .navigationTitle("Projects")
             .largeSubtitle(subtitle)
             .toolbar { optionsMenu }
-            .navigationDestination(for: Project.self) { ProjectDetailView(project: $0) }
+            .navigationDestination(for: Project.self) { ProjectDetailView(project: $0).animatesResize() }
             .task {
                 await session.loadProjects()
                 openInitialProject()

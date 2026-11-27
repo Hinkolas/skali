@@ -32,7 +32,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle("Search")
-        .navigationDestination(for: Project.self) { ProjectDetailView(project: $0) }
+        .navigationDestination(for: Project.self) { ProjectDetailView(project: $0).animatesResize() }
         .searchable(text: $query, prompt: "Projects")
         .task { if session.projects == nil { await session.loadProjects() } }
     }

@@ -34,25 +34,33 @@ struct MainTabView: View {
             // First, so the sidebar shows it on top; the tab bar keeps the
             // search role on its trailing end wherever it is declared.
             Tab(value: .search, role: .search) {
-                NavigationStack {
-                    SearchView()
+                ResizeAnimating {
+                    NavigationStack {
+                        SearchView()
+                    }
                 }
             }
             Tab("Projects", systemImage: "square.grid.2x2", value: .projects) {
-                NavigationStack(path: $model.projectsPath) {
-                    ProjectsView()
+                ResizeAnimating {
+                    NavigationStack(path: $model.projectsPath) {
+                        ProjectsView()
+                    }
                 }
             }
             if session.user.isAdmin {
                 Tab("Settings", systemImage: "slider.horizontal.3", value: .settings) {
-                    NavigationStack(path: $model.settingsPath) {
-                        SettingsView()
+                    ResizeAnimating {
+                        NavigationStack(path: $model.settingsPath) {
+                            SettingsView()
+                        }
                     }
                 }
             } else {
                 Tab("Account", systemImage: "person.crop.circle", value: .settings) {
-                    NavigationStack {
-                        AccountView()
+                    ResizeAnimating {
+                        NavigationStack {
+                            AccountView()
+                        }
                     }
                 }
             }
@@ -67,8 +75,10 @@ struct MainTabView: View {
                     TabSection("Pinned") {
                         ForEach(session.pinnedProjects) { project in
                             Tab(project.label, systemImage: "folder", value: AppTab.pinned(project.id)) {
-                                NavigationStack {
-                                    ProjectDetailView(project: project)
+                                ResizeAnimating {
+                                    NavigationStack {
+                                        ProjectDetailView(project: project)
+                                    }
                                 }
                             }
                             .tabPlacement(.sidebarOnly)
@@ -80,8 +90,10 @@ struct MainTabView: View {
                     TabSection("Recent") {
                         ForEach(session.recentProjects) { project in
                             Tab(project.label, systemImage: "folder", value: AppTab.recent(project.id)) {
-                                NavigationStack {
-                                    ProjectDetailView(project: project, countsAsVisit: false)
+                                ResizeAnimating {
+                                    NavigationStack {
+                                        ProjectDetailView(project: project, countsAsVisit: false)
+                                    }
                                 }
                             }
                             .tabPlacement(.sidebarOnly)
