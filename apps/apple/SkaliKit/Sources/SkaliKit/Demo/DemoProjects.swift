@@ -322,6 +322,7 @@ enum DemoProjects {
 
 extension DemoCluster {
     public func environments(projectID: String) async throws -> [ProjectEnvironment] {
+        await network()
         let fixture = try fixture(projectID)
         return environments(fixture)
     }
@@ -335,20 +336,24 @@ extension DemoCluster {
     }
 
     public func projectDraft(projectID: String) async throws -> ProjectDraft? {
-        try DemoProjects.draft(fixture(projectID))
+        await network()
+        return try DemoProjects.draft(fixture(projectID))
     }
 
     public func projectStorage(projectID: String) async throws -> [ServiceStorage] {
-        try DemoProjects.storage(fixture(projectID))
+        await network()
+        return try DemoProjects.storage(fixture(projectID))
     }
 
     public func projectChanges(projectID: String) -> AsyncThrowingStream<ProjectChange, Error> {
         // The signal to read, then one whenever something the person
         // started settles or what they changed shows up.
         let activity = activity
+        let demo = self
         return AsyncThrowingStream { continuation in
-            continuation.yield(.ready)
             let task = Task {
+                await demo.network()
+                continuation.yield(.ready)
                 var seen = activity.signature(projectID: projectID)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
@@ -422,11 +427,13 @@ extension DemoCluster {
     }
 
     public func environmentMetrics(environmentID: String, window: NodeMetrics.Window) async throws -> EnvironmentMetrics {
+        await network()
         let (fixture, environment) = try fixture(environmentID: environmentID)
         return DemoProjects.metrics(fixture, environment: environment, window: window)
     }
 
     public func runs(environmentID: String) async throws -> [Run] {
+        await network()
         let (fixture, environment) = try fixture(environmentID: environmentID)
         return activity.runs(fixture, environment: environment)
     }
@@ -494,7 +501,8 @@ extension DemoCluster {
     }
 
     public func userDirectory() async throws -> [DirectoryUser] {
-        [Self.user, Self.member].map { DirectoryUser(id: $0.id, email: $0.email, name: $0.name) }
+        await network()
+        return [Self.user, Self.member].map { DirectoryUser(id: $0.id, email: $0.email, name: $0.name) }
     }
 
     // MARK: Backups

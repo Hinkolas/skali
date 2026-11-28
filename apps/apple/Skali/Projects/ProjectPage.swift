@@ -54,9 +54,24 @@ private struct ProjectChromeModifier: ViewModifier {
                             model.environmentName = $0.name
                         }
                     }
+                } else if model.environments == nil, let expected = model.expectedEnvironment {
+                    // Holds the picker's place while the environments are
+                    // read, so the bar keeps its shape when they arrive.
+                    ToolbarItem(placement: .principal) {
+                        EnvironmentPickerLabel(
+                            name: expected.name, tint: expected.health?.tint,
+                            chevron: (model.project.summary?.environments.count ?? 0) > 1)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Environment \(expected.name)")
+                    }
                 }
             }
+            // Three at once: the page's read, its change stream (whose
+            // first `ready` finds that read under way or fresh), and the
+            // names runs show.
+            .task { await model.open(also: also) }
             .task { await model.followChanges(also: also) }
+            .task { await model.loadDirectory() }
             .task(id: model.environment?.id) {
                 guard model.environmentIsReadable, let id = model.environment?.id else { return }
                 async let usage: Void = model.loadEnvironmentIfStale()

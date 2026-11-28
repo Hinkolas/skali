@@ -113,11 +113,16 @@ final class AppModel {
             .flatMap(DemoBackups.Scenario.init(rawValue:)) ?? .configured
         let objectStorage = UserDefaults.standard.string(forKey: "SkaliDemoObjectStorage")
             .flatMap(DemoObjectStorage.Scenario.init(rawValue:)) ?? .roomy
+        let latency = Duration.milliseconds(UserDefaults.standard.integer(forKey: "SkaliDemoLatency"))
         if arguments.contains("-SkaliDemoMember") {
-            return DemoCluster(member: true, update: update, backups: backups, objectStorage: objectStorage)
+            var demo = DemoCluster(member: true, update: update, backups: backups, objectStorage: objectStorage)
+            demo.latency = latency
+            return demo
         }
         if arguments.contains("-SkaliDemo") {
-            return DemoCluster(update: update, backups: backups, objectStorage: objectStorage)
+            var demo = DemoCluster(update: update, backups: backups, objectStorage: objectStorage)
+            demo.latency = latency
+            return demo
         }
         return nil
     }

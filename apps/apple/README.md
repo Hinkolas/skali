@@ -64,6 +64,9 @@ Launch arguments (Edit Scheme > Run > Arguments):
 - `-SkaliDemoObjectStorage full` starts the demo cluster's object store out
   of room for buckets (8 GB volumes on small disks, as in issue #289); the
   default is a roomy store at the 256 MB default.
+- `-SkaliDemoLatency 300` makes the demo cluster's reads take that many
+  milliseconds, as a cluster across a network would, to see how pages
+  load.
 - `-SkaliTab settings` (Debug builds only) opens on the given tab: `projects`,
   `settings` or `search`.
 - `-SkaliPinned nordlicht-api,birefnet-proxy` (Debug builds only) pins

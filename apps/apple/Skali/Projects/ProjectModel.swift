@@ -84,7 +84,11 @@ final class ProjectModel {
 
     /// The line under the name: services, health and state.
     var summary: String {
-        guard let environments else { return "" }
+        // Until the environments arrive, the listing's count, as the
+        // line reads before the live status.
+        guard let environments else {
+            return project.summary == nil ? "" : environmentSummary(serviceCount: serviceCount, status: nil)
+        }
         guard !environments.isEmpty else { return "no environments yet" }
         guard environmentIsReadable else { return environment?.stateLabel ?? "locked" }
         return environmentSummary(serviceCount: serviceCount, status: status)
@@ -102,17 +106,49 @@ final class ProjectModel {
     /// Everything on screen: the project's documents and the current
     /// environment's usage and runs. When the read changes which
     /// environment is on screen (the first read picks one), the screen's
-    /// per-environment task loads it instead.
+    /// per-environment task loads it instead. On the first read, the
+    /// environment the listing says the page opens on is read alongside
+    /// the documents rather than after them.
     func refresh() async {
+        let read = Task { await self.read() }
+        currentRead = read
+        await read.value
+        if currentRead == read { currentRead = nil }
+    }
+
+    private func read() async {
         let shown = environment?.id
-        await loadProject()
+        let expected = environments == nil ? expectedEnvironmentID : nil
+        async let project: Void = loadProject()
+        if let expected { await prefetchEnvironment(expected) }
+        await project
         if environment?.id == shown { await loadEnvironment() }
         lastRefresh = .now
     }
 
     /// When everything was last read: a page opening right after another
-    /// one read it skips the read its stream's `ready` asks for.
+    /// one read it skips the read, and so does the `ready` of its stream.
     private var lastRefresh: Date?
+
+    /// The read under way, which a page opening or a stream connecting
+    /// meanwhile waits for instead of reading again.
+    @ObservationIgnored private var currentRead: Task<Void, Never>?
+
+    /// What a page reads as it opens, without waiting for its change
+    /// stream to connect: everything, unless a page read it moments ago,
+    /// and `also`, what only that page shows.
+    func open(also: (() async -> Void)? = nil) async {
+        if let currentRead {
+            await currentRead.value
+        } else if !readRecently {
+            await refresh()
+        }
+        await also?()
+    }
+
+    private var readRecently: Bool {
+        lastRefresh.map { Date.now.timeIntervalSince($0) < 5 } == true
+    }
 
     private func loadProject() async {
         let api = api
@@ -133,9 +169,31 @@ final class ProjectModel {
         if let storage = await storage { self.storage = storage }
     }
 
+    /// The environment the page will show, from the project listing,
+    /// while its environments are still being read: the one picked last,
+    /// else production, else the first the caller may read.
+    var expectedEnvironment: SummaryEnvironment? {
+        let listed = project.summary?.environments ?? []
+        let open = listed.filter { $0.access != "none" }
+        return environmentName.flatMap { name in listed.first { $0.name == name } }
+            ?? open.first { $0.name == "production" } ?? open.first ?? listed.first
+    }
+
+    /// The same, when it can be read (not locked, not being deleted).
+    private var expectedEnvironmentID: String? {
+        guard let expected = expectedEnvironment, expected.access != "none", expected.state != "releasing" else {
+            return nil
+        }
+        return expected.id
+    }
+
     /// Usage and runs of the environment on screen; its status streams.
     func loadEnvironment() async {
         guard environmentIsReadable, let id = environment?.id else { return }
+        await loadEnvironment(id: id)
+    }
+
+    private func loadEnvironment(id: String) async {
         let api = api
         async let metrics = try? api.environmentMetrics(environmentID: id, window: .day)
         async let runs = try? api.runs(environmentID: id)
@@ -144,30 +202,53 @@ final class ProjectModel {
         environmentLoads[id] = .now
     }
 
+    /// Reads an environment before the page knows it shows it; the page's
+    /// own read of it waits for this one.
+    private func prefetchEnvironment(_ id: String) async {
+        let read = Task { await self.loadEnvironment(id: id) }
+        environmentReads[id] = read
+        await read.value
+        environmentReads[id] = nil
+    }
+
     /// The same, unless a page read it moments ago: pages opening one
     /// after another do not each read it again.
     func loadEnvironmentIfStale() async {
-        guard let id = environment?.id else { return }
+        guard environmentIsReadable, let id = environment?.id else { return }
+        if let read = environmentReads[id] { return await read.value }
         if let loaded = environmentLoads[id], Date.now.timeIntervalSince(loaded) < 5 { return }
-        await loadEnvironment()
+        await loadEnvironment(id: id)
     }
 
     @ObservationIgnored private var environmentLoads: [String: Date] = [:]
+    @ObservationIgnored private var environmentReads: [String: Task<Void, Never>] = [:]
+
+    /// Names for the user ids runs record, read once per session.
+    func loadDirectory() async {
+        await session.loadDirectory()
+    }
 
     /// Follows the project's change signals until the screen goes away:
-    /// every (re)connect and every change re-reads what is shown. Without
-    /// the stream the screen still loads once.
+    /// every reconnect and every change re-reads what is shown. The page
+    /// reads as it opens (`open`), so the first connect's `ready` re-reads
+    /// only when that read is not fresh. Without the stream the screen
+    /// still loads once.
     /// `also` re-reads what only the page on screen shows (the snapshots).
     func followChanges(also: (() async -> Void)? = nil) async {
-        await session.loadDirectory()
         var delay = Duration.seconds(1)
         while !Task.isCancelled {
             do {
                 for try await change in api.projectChanges(projectID: initial.id) {
                     switch change {
-                    case .ready where lastRefresh.map({ Date.now.timeIntervalSince($0) < 5 }) == true:
-                        await also?()
-                    case .ready, .changed:
+                    case .ready:
+                        if let currentRead {
+                            await currentRead.value
+                        } else if !readRecently {
+                            await refresh()
+                            await also?()
+                        }
+                        delay = .seconds(1)
+                    case .changed:
                         await refresh()
                         await also?()
                         delay = .seconds(1)

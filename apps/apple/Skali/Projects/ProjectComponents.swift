@@ -428,6 +428,31 @@ struct ProjectServiceRow: View {
     }
 }
 
+/// A service's place in the list before the project's definition arrives:
+/// its kind's tile, with placeholders for the name and the line under it.
+struct ServicePlaceholderRow: View {
+    let kind: ServiceKind
+
+    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 36
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ResourceTile(systemImage: kind.systemImage, tint: kind.tint, size: tile)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "service-name")
+                    .font(.headline)
+                Text(verbatim: "\(kind.label.lowercased()) · build")
+                    .font(.caption.monospaced())
+            }
+            .redacted(reason: .placeholder)
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading \(kind.label.lowercased())")
+    }
+}
+
 /// "● Healthy" in its color; "Not deployed" when the environment does
 /// not run the service.
 struct ServiceStateLabel: View {
@@ -477,23 +502,31 @@ struct EnvironmentPicker: View {
                     }
                 }
             } label: {
-                label(chevron: true)
+                EnvironmentPickerLabel(name: selected.name, tint: health?.tint, chevron: true)
             }
             .accessibilityLabel("Environment")
             .accessibilityValue(selected.name)
         } else {
-            label(chevron: false)
+            EnvironmentPickerLabel(name: selected.name, tint: health?.tint, chevron: false)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Environment \(selected.name)")
         }
     }
+}
 
-    private func label(chevron: Bool) -> some View {
+/// The picker's capsule: the health dot, the name, and the chevron when
+/// there are others to pick.
+struct EnvironmentPickerLabel: View {
+    let name: String
+    let tint: Color?
+    let chevron: Bool
+
+    var body: some View {
         HStack(spacing: 7) {
             Circle()
-                .fill(health?.tint ?? .secondary)
+                .fill(tint ?? .secondary)
                 .frame(width: 8, height: 8)
-            Text(selected.name)
+            Text(name)
                 .font(.subheadline.monospaced().weight(.medium))
                 .foregroundStyle(.primary)
             if chevron {
@@ -506,7 +539,6 @@ struct EnvironmentPicker: View {
         .padding(.vertical, 9)
         .glassEffect(chevron ? .regular.interactive() : .regular, in: .capsule)
     }
-
 }
 
 extension ProjectEnvironment {
