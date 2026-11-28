@@ -70,7 +70,7 @@ struct ObjectStorageView: View {
         .sheet(isPresented: $showingBuckets) {
             if let inventory = session.objectStoreBuckets {
                 NavigationStack { ObjectStoreBucketsView(inventory: inventory) }
-                    .presentationDetents([.medium, .large])
+                    .glanceDetents()
                     .presentationDragIndicator(.visible)
             }
         }

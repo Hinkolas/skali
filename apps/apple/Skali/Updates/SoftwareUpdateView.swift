@@ -225,7 +225,7 @@ private struct NodesSheetContent: View {
 
     var body: some View {
         NavigationStack { UpdateNodesView(focusNode: sheet.focusNode) }
-            .presentationDetents([.medium, .large], selection: $detent)
+            .glanceDetents(selection: $detent)
             .presentationDragIndicator(.visible)
     }
 }

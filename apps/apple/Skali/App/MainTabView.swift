@@ -104,6 +104,7 @@ struct MainTabView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .sheetsFollowWindow()
         .tabBarMinimizeBehavior(.onScrollDown)
         // The sidebar lists its projects before the Projects tab is opened.
         .task {

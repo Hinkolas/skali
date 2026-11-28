@@ -65,7 +65,7 @@ private struct ProjectOverviewScreen: View {
                             rollup: StorageRollup(storage: model.storage ?? [], environmentID: environment.id),
                             environment: environment.name)
                     }
-                    .presentationDetents([.medium, .large])
+                    .glanceDetents()
                 }
             }
             .sheet(item: $deploying) { kind in
