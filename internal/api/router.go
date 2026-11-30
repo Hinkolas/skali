@@ -362,6 +362,9 @@ func newRouter(d Deps) (*chi.Mux, *access) {
 				// window, verification, and cancellation. Plan and open
 				// refine deploy to maintain when the definition changes.
 				ac.route(r, "POST", "/environments/{id}/plan", classEnvDeploy, dh.plan)
+				// The commit the environment runs, which a deploying client
+				// compares with its checkout before it plans.
+				ac.route(r, "GET", "/environments/{id}/source", classEnvRead, dh.source)
 				ac.route(r, "POST", "/environments/{id}/deployments", classEnvDeploy, dh.open)
 				ac.route(r, "POST", "/environments/{id}/restart", classEnvDeploy, dh.restart)
 				ac.route(r, "POST", "/environments/{id}/applications/{key}/restart", classEnvDeploy, dh.restart)

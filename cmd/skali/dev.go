@@ -165,6 +165,7 @@ func newDevCommand() *cobra.Command {
 			OnDeploymentOpened: func(id string) { window.Store(id) },
 			OnDeploymentClosed: func() { window.Store("") },
 			SkipReadySummary:   true,
+			SkipLineage:        true,
 		}
 		if len(devApps) > 0 {
 			opts.LocalApplications = make(map[string]client.LocalApplication, len(devApps))

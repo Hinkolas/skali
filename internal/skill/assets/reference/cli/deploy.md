@@ -17,6 +17,14 @@ remembered for the environment in .skali/, else a one-time pick among
 the checkout's .env/.env.* files that is remembered from then on;
 --pick-env-file asks again. Without env files the stored values apply.
 
+The deploy records the git commit it builds from and compares the
+checkout with the commit the environment runs, fetching the remotes
+once when that commit is not local. An environment with lineage
+enforce (the default) refuses a checkout that does not contain it,
+such as one that is behind, diverged, or missing an unpushed commit
+another checkout deployed; environment admins may pass
+--bypass-protection. skali env set --lineage warn or off relaxes it.
+
 Builds and pushes need this terminal, so Ctrl-C during them (or
 closing the terminal) cancels the deployment. Once they are done the
 run continues on the server and the live view says so: d detaches
@@ -27,7 +35,7 @@ returns as soon as the run is handed over.
 | --- | --- | --- | --- |
 | `--allow-destructive` | `bool` | `false` | approve a destructive plan (non-interactive) |
 | `--build` | `string` | `auto` | build executor: local or auto (auto follows installation policy; local today) |
-| `--bypass-protection` | `bool` | `false` | deploy into a promote-only environment anyway (environment admins with a recent login; recorded on the run) |
+| `--bypass-protection` | `bool` | `false` | deploy into a promote-only environment, or over a commit this checkout does not contain, anyway (environment admins with a recent login; recorded on the run) |
 | `--detach` | `bool` | `false` | return after builds and uploads hand the run to the server, without waiting for the rollout |
 | `--env` | `string` | `""` | target environment name (defaults to the checkout binding, prompted interactively otherwise) |
 | `--env-file` | `string` | `""` | dotenv file to stage as candidate values for this run only (default: remembered choice; with --from: stored target values; plan only validates the file) |

@@ -9,9 +9,10 @@
 
 <script lang="ts">
 	// Modal editor for one environment's access ceiling, deploy policy,
-	// promotion sources, priority, and automatic backup schedule. Each control
-	// is shaped like the setting it edits: the ceiling is a rung on the role
-	// ladder, policy, priority and backups are switches with contextual copy,
+	// promotion sources, lineage check, priority, and automatic backup
+	// schedule. Each control is shaped like the setting it edits: the ceiling
+	// is a rung on the role ladder, the lineage check a three-way segment,
+	// policy, priority and backups are switches with contextual copy,
 	// sources are toggle chips, the schedule is a cron field with a retention
 	// picker. A schedule on a project that declares nothing to snapshot is
 	// allowed but flagged as idle (#55). Saves a diff with PATCH and closes;
@@ -42,7 +43,8 @@
 		AccessRole,
 		BackupSchedule,
 		Environment,
-		EnvironmentSettings
+		EnvironmentSettings,
+		LineageMode
 	} from '#lib/types/project.ts';
 
 	let {
@@ -80,6 +82,9 @@
 	let deployPolicy = $state(settings.deploy_policy);
 	let promoteFrom = $state<string[]>([...settings.promote_from]);
 	let priority = $state(settings.priority);
+	// Older servers report no lineage; the control then stays hidden.
+	const savedLineage = settings.lineage;
+	let lineage = $state<LineageMode>(settings.lineage ?? 'enforce');
 	// The schedule fields keep their last values while the switch is off, so
 	// toggling it back on restores them instead of the defaults.
 	let backupOn = $state(settings.backup !== null);
@@ -154,6 +159,14 @@
 			? 'Direct deploys are refused: revisions arrive by promotion, rollback, or a recorded admin bypass.'
 			: 'Deploys land here directly; promotions and rollbacks work too.'
 	);
+	const LINEAGE_MODES: LineageMode[] = ['enforce', 'warn', 'off'];
+	const lineageHint = $derived(
+		lineage === 'enforce'
+			? 'A deploy from a checkout without the running commit is refused; admins may bypass it on the record.'
+			: lineage === 'warn'
+				? 'A deploy from a checkout without the running commit goes ahead with a warning.'
+				: 'Deploys are not compared with the running commit; commits are still recorded.'
+	);
 	const priorityHint = $derived(
 		priority === 'high'
 			? 'Keeps running when resources are tight; inheriting members start read-only.'
@@ -198,6 +211,7 @@
 		maxRole !== settings.max_role ||
 			deployPolicy !== settings.deploy_policy ||
 			priority !== settings.priority ||
+			(savedLineage !== undefined && lineage !== savedLineage) ||
 			promoteFrom.join(',') !== settings.promote_from.join(',') ||
 			!sameBackup(backupValue, settings.backup)
 	);
@@ -224,12 +238,14 @@
 			deploy_policy: string;
 			promote_from: string[];
 			priority: string;
+			lineage: LineageMode;
 			backup: BackupSchedule | null;
 		}> = {};
 		if (maxRole !== settings.max_role) patch.max_role = maxRole;
 		if (deployPolicy !== settings.deploy_policy) patch.deploy_policy = deployPolicy;
 		if (promoteFrom.join(',') !== settings.promote_from.join(',')) patch.promote_from = promoteFrom;
 		if (priority !== settings.priority) patch.priority = priority;
+		if (savedLineage !== undefined && lineage !== savedLineage) patch.lineage = lineage;
 		if (!sameBackup(backupValue, settings.backup)) patch.backup = backupValue;
 		saving = true;
 		try {
@@ -403,6 +419,41 @@
 			</div>
 		{/if}
 	</div>
+
+	<!-- Lineage: how a direct deploy is held to the commit the environment
+	     runs. Three modes, so a segment rather than a switch. -->
+	{#if savedLineage !== undefined}
+		<div class="flex flex-col gap-2.5 px-5.5 py-4">
+			<span class="text-text-primary text-base font-medium">Commit lineage check</span>
+			<div
+				role="radiogroup"
+				aria-label="Commit lineage check of {environment.name}"
+				class="border-border-strong grid grid-cols-3 overflow-hidden rounded-lg border"
+			>
+				{#each LINEAGE_MODES as mode, i (mode)}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={mode === lineage}
+						disabled={!canEdit}
+						title={canEdit ? undefined : readOnlyTitle}
+						onclick={() => (lineage = mode)}
+						class="py-1.75 font-mono text-sm transition-colors focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/70 {i >
+						0
+							? 'border-border-subtle border-l'
+							: ''} {mode === lineage
+							? 'inset-ring inset-ring-accent/25 bg-accent/15 text-accent-nav'
+							: `text-text-tertiary ${canEdit ? 'hover:bg-white/4 hover:text-text-secondary' : ''}`} {canEdit
+							? 'cursor-pointer'
+							: 'cursor-default'}"
+					>
+						{mode}
+					</button>
+				{/each}
+			</div>
+			<span class="text-text-muted text-md leading-relaxed">{lineageHint}</span>
+		</div>
+	{/if}
 
 	<!-- Priority: high or normal, with the pod-roll consequence surfaced only
 	     once the value actually changed. -->

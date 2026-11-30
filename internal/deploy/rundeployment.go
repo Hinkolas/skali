@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Hinkolas/skali/internal/compiler"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/journal"
 	"github.com/Hinkolas/skali/internal/plan"
 	"github.com/Hinkolas/skali/internal/revision"
@@ -30,6 +31,10 @@ type RunDeployment struct {
 	Revision string `json:"revision,omitempty"`
 	// FromEnvironment names the environment a promotion copied.
 	FromEnvironment string `json:"from_environment,omitempty"`
+	// Source is the git commit the revision was built from: the
+	// deployer's checkout for a direct deploy, the re-run revision's for a
+	// promotion, redeploy, or rollback. Absent when none was recorded.
+	Source *gitsource.Source `json:"source,omitempty"`
 	// Changes and Values are the plan. A deployment's is against the
 	// environment's active revision: what the deployer confirmed when it
 	// opened, replaced at promotion by the plan of the revision actually
@@ -189,13 +194,18 @@ func (s *Service) recordPromotion(ctx context.Context, jsvc *journal.Service, ru
 // activated, and its plan against the still active revision would be
 // empty.
 func (s *Service) recordRollback(ctx context.Context, jsvc *journal.Service, runID uuid.UUID,
-	targetID *uuid.UUID, rev *revision.Revision) error {
+	targetID *uuid.UUID, revisionID uuid.UUID, rev *revision.Revision) error {
 	target, err := s.revisionOrNil(ctx, targetID)
 	if err != nil {
 		return err
 	}
 	document := RunDeployment{Revision: rev.Checksum}
 	document.setPlan(plan.Diff(target, rev), rev)
+	live, err := s.revisionSource(ctx, revisionID)
+	if err != nil {
+		return err
+	}
+	document.Source = live.source()
 	encoded, err := document.encode()
 	if err != nil {
 		return err

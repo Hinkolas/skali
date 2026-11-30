@@ -34,7 +34,7 @@ SELECT * FROM environments WHERE project_id = ANY(@project_ids::uuid[]) ORDER BY
 UPDATE environments
 SET max_role = $2, deploy_policy = $3, promote_from = $4, priority = $5,
     backup_schedule = $6, backup_retention_seconds = $7, backup_strategy = $8,
-    updated_at = now()
+    lineage = $9, updated_at = now()
 WHERE id = $1
 RETURNING *;
 

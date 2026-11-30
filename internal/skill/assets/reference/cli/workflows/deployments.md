@@ -47,6 +47,21 @@ project name, not an environment. There is no universal `--project` flag.
   supplied; it does not consult the remembered file or `--pick-env-file`.
   Promotion reads no local manifest and does not build, so `--from` cannot be
   combined with `--manifest`, `--build`, `--platform`, or `--rebuild`.
+- Every direct deploy records the git commit it builds from (branch,
+  subject, and whether the tree was dirty or the commit unpushed) and
+  compares the checkout with the commit the environment runs, shown as the
+  `source` and `running` header rows. When that commit is not local the CLI
+  fetches the remotes once. Under the environment's `lineage` setting
+  `enforce` (the default), a checkout that does not contain the running
+  commit is refused: one that is behind, has diverged, or lacks a commit
+  another checkout deployed without pushing. Pull or merge, or ask the
+  deployer to push, then deploy again. Environment admins may pass
+  `--bypass-protection` (recorded on the run). `skali env set --lineage warn`
+  only reports it, `off` skips it; use those for environments that take
+  feature branches. A checkout outside git records nothing and, once the
+  environment runs a recorded commit, counts as unverified. Promotions,
+  redeploys, and rollbacks are not checked: they carry the commit of the
+  revision they run. `skali dev` records nothing.
 - `skali rollback` selects a previous stored revision (`--revision` takes an
   ID or unique checksum prefix); it uses that revision's definition, artifacts,
   and value versions without building or creating a revision. This is not a

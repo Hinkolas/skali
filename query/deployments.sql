@@ -2,9 +2,10 @@
 INSERT INTO deployments (
     id, project_id, environment_id, definition_version_id,
     candidate_id, run_id, actor, build_executor, actions, restart,
-    local_applications, prune_values, bypass_protection, from_environment_id
+    local_applications, prune_values, bypass_protection, from_environment_id,
+    source
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING *;
 
 -- name: GetDeploymentByID :one
@@ -68,3 +69,13 @@ SELECT DISTINCT ON (from_environment_id)
 FROM deployments
 WHERE project_id = $1 AND from_environment_id IS NOT NULL
 ORDER BY from_environment_id, created_at DESC;
+
+-- The source and deployer of the latest promoted deployment of a revision:
+-- what commit the revision was last deployed from. A revision dedupes per
+-- environment, so a forced redeploy of the same content from a newer
+-- commit takes over. No row when no deployment promoted the revision.
+-- name: GetRevisionDeploymentSource :one
+SELECT source, actor, updated_at FROM deployments
+WHERE revision_id = $1 AND status = 'promoted'
+ORDER BY updated_at DESC
+LIMIT 1;

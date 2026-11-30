@@ -69,6 +69,25 @@ test('deploymentSummary names a promotion source, a rollback target, and restart
 	).toBe('a, b and 2 more restarted');
 });
 
+test('deploymentSummary names the commit a revision was built from', () => {
+	expect(
+		deploymentSummary(
+			run('d', 'deployment', {
+				source: { commit: '79d53aa0123456789abcdef0123456789abcdef0', branch: 'main' },
+				changes: [{ service: 'applications.web', action: 'update' }]
+			})
+		)
+	).toBe('79d53aa main · web updated');
+	expect(
+		deploymentSummary(
+			run('p', 'deployment', {
+				from_environment: 'staging',
+				source: { commit: '9ffe24b0123456789abcdef0123456789abcdef0', dirty: true, unpushed: true }
+			})
+		)
+	).toBe('from staging · 9ffe24b (uncommitted changes, not pushed) · no changes');
+});
+
 test('deploymentSummary reads an empty plan as no changes and a bare run as nothing', () => {
 	expect(deploymentSummary(run('d', 'deployment', { revision: 'abc' }))).toBe('no changes');
 	expect(deploymentSummary(run('b', 'backup'))).toBeNull();

@@ -26,5 +26,5 @@ skali backup schedule.
 - [`skali env list`](env/list.md): List the project's environments with your access and their settings
 - [`skali env remove`](env/remove.md): Remove an environment with its workloads, volumes, values, revisions, and history
 - [`skali env rename`](env/rename.md): Rename an environment without changing its data or identity
-- [`skali env set`](env/set.md): Change an environment's ceiling, deploy policy, or priority
+- [`skali env set`](env/set.md): Change an environment's ceiling, deploy policy, lineage check, or priority
 - [`skali env stop`](env/stop.md): Stop an environment's workloads but keep its data

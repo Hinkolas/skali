@@ -21,6 +21,7 @@ import (
 	"github.com/Hinkolas/skali/internal/buildstore"
 	"github.com/Hinkolas/skali/internal/compiler"
 	"github.com/Hinkolas/skali/internal/deploy"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/journal"
 	"github.com/Hinkolas/skali/internal/plan"
 	"github.com/Hinkolas/skali/internal/reconcile"
@@ -235,6 +236,16 @@ type deployRequest struct {
 	candidateID         uuid.UUID
 	pruneValues         bool
 	bypassProtection    bool
+	// source and lineage are what the client reported about its checkout;
+	// only open carries them.
+	source  *gitsource.Source
+	lineage *gitsource.Lineage
+}
+
+// direct reports whether the request deploys a definition built from a
+// checkout, rather than re-running a revision (a promotion or redeploy).
+func (req deployRequest) direct() bool {
+	return req.fromEnvironmentID == uuid.Nil && !req.redeploy
 }
 
 // requireDeployRole places the request on the ladder and checks the
@@ -326,6 +337,13 @@ func (h *deploymentsHandlers) requireDeployPolicy(w http.ResponseWriter, r *http
 		writeError(w, http.StatusForbidden, codeEnvironmentProtected, protectedMessage(envGrant, sourceName))
 		return false, false
 	}
+	return h.consumeBypass(w, r)
+}
+
+// consumeBypass admits an explicit --bypass-protection that a protection
+// would otherwise refuse: it takes environment admin and a fresh session.
+func (h *deploymentsHandlers) consumeBypass(w http.ResponseWriter, r *http.Request) (bool, bool) {
+	envGrant := environmentGrantFrom(r.Context())
 	if !envGrant.Role.AtLeast(authz.Admin) {
 		writeError(w, http.StatusForbidden, codeForbidden,
 			authz.Required(authz.Admin, "environment", envGrant.Name)+": bypassing protection")
@@ -373,6 +391,10 @@ func (h *deploymentsHandlers) open(w http.ResponseWriter, r *http.Request) {
 		LocalApplications   map[string]localApplicationPayload `json:"local_applications"`
 		PruneValues         bool                               `json:"prune_values"`
 		BypassProtection    bool                               `json:"bypass_protection"`
+		// Source is the commit the checkout is at; Lineage how it relates
+		// to the commit the environment runs. Both only on a direct deploy.
+		Source  *gitsource.Source  `json:"source"`
+		Lineage *gitsource.Lineage `json:"lineage"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, codeBadRequest, err.Error())
@@ -381,6 +403,10 @@ func (h *deploymentsHandlers) open(w http.ResponseWriter, r *http.Request) {
 	definitionVersionID, fromEnvironmentID, candidateID, ok := parseDeploymentSelector(w,
 		req.DefinitionVersionID, req.FromEnvironmentID, req.CandidateID, len(req.Builds), req.Rebuild, req.Redeploy)
 	if !ok {
+		return
+	}
+	if err := validateLineageInput(req.Source, req.Lineage); err != nil {
+		writeError(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
 	if req.BuildExecutor != "" && req.BuildExecutor != "local" {
@@ -392,6 +418,7 @@ func (h *deploymentsHandlers) open(w http.ResponseWriter, r *http.Request) {
 		definitionVersionID: definitionVersionID, fromEnvironmentID: fromEnvironmentID,
 		redeploy: req.Redeploy, candidateID: candidateID,
 		pruneValues: req.PruneValues, bypassProtection: req.BypassProtection,
+		source: req.Source, lineage: req.Lineage,
 	}
 	requiredRole, ok := h.requireDeployRole(w, r, request)
 	if !ok {
@@ -400,6 +427,16 @@ func (h *deploymentsHandlers) open(w http.ResponseWriter, r *http.Request) {
 	bypassed, ok := h.requireDeployPolicy(w, r, request)
 	if !ok {
 		return
+	}
+	lineageBypassed, ok := h.requireLineage(w, r, request)
+	if !ok {
+		return
+	}
+	bypassed = bypassed || lineageBypassed
+	var source *gitsource.Source
+	var lineage *gitsource.Lineage
+	if request.direct() {
+		source, lineage = req.Source, req.Lineage
 	}
 	user := UserFrom(r.Context())
 	opened, err := h.deploy.Open(r.Context(), deploy.OpenInput{
@@ -425,6 +462,8 @@ func (h *deploymentsHandlers) open(w http.ResponseWriter, r *http.Request) {
 		Journal:            h.journal,
 		Force:              req.Force,
 		BypassProtection:   bypassed,
+		Source:             source,
+		Lineage:            lineage,
 	})
 	if err != nil {
 		writeDeployError(r.Context(), w, err)

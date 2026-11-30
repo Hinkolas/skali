@@ -63,6 +63,9 @@ func newRunCommand() *cobra.Command {
 					started = utils.HumanSince(*run.StartedAt)
 				}
 				note := ""
+				if run.Deployment != nil && run.Deployment.Source != nil {
+					note += "  " + style.Dim(run.Deployment.Source.Short())
+				}
 				if run.BypassProtection {
 					note += "  " + style.Yellow("bypassed protection")
 				}

@@ -276,6 +276,7 @@ type Deployment struct {
 	PruneValues         bool
 	BypassProtection    bool
 	FromEnvironmentID   *uuid.UUID
+	Source              []byte
 }
 
 type DeviceRequest struct {
@@ -310,6 +311,7 @@ type Environment struct {
 	BackupStrategy         string
 	PreviousNames          []string
 	BackupNamespace        string
+	Lineage                string
 }
 
 type EnvironmentAccess struct {

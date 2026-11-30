@@ -581,7 +581,7 @@ func (s *Service) Rollback(ctx context.Context, in RollbackInput) (*RollbackResu
 
 	// The run says what the rollback reverses: the target it moves away
 	// from. Explanatory only, like the deployment's.
-	if err := s.recordRollback(ctx, in.Journal, run.ID, target.TargetRevisionID, rev); err != nil {
+	if err := s.recordRollback(ctx, in.Journal, run.ID, target.TargetRevisionID, in.RevisionID, rev); err != nil {
 		slog.WarnContext(ctx, "deploy: record the rollback's plan", "run", run.ID, "err", err)
 	}
 	routes, err := s.revisionRoutes(ctx, in.EnvironmentID, rev)

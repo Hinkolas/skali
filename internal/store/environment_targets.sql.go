@@ -70,7 +70,7 @@ func (q *Queries) FallbackEnvironmentTarget(ctx context.Context, arg FallbackEnv
 }
 
 const getEnvironmentPass = `-- name: GetEnvironmentPass :one
-SELECT environments.id, environments.project_id, environments.name, environments.created_at, environments.updated_at, environments.max_role, environments.deploy_policy, environments.promote_from, environments.priority, environments.backup_schedule, environments.backup_retention_seconds, environments.backup_strategy, environments.previous_names, environments.backup_namespace, environment_targets.environment_id, environment_targets.target_revision_id, environment_targets.active_revision_id, environment_targets.updated_at, environment_targets.state, environment_targets.restarted_at, environment_targets.incomplete_restore_id, environment_targets.incomplete_restore_components, environment_targets.promoted_at, environment_targets.rollout_started_at,
+SELECT environments.id, environments.project_id, environments.name, environments.created_at, environments.updated_at, environments.max_role, environments.deploy_policy, environments.promote_from, environments.priority, environments.backup_schedule, environments.backup_retention_seconds, environments.backup_strategy, environments.previous_names, environments.backup_namespace, environments.lineage, environment_targets.environment_id, environment_targets.target_revision_id, environment_targets.active_revision_id, environment_targets.updated_at, environment_targets.state, environment_targets.restarted_at, environment_targets.incomplete_restore_id, environment_targets.incomplete_restore_components, environment_targets.promoted_at, environment_targets.rollout_started_at,
        runs.id AS run_id, runs.kind AS run_kind, runs.rollout_revision_id AS run_rollout_revision_id,
        (SELECT jsonb_object_agg(environment_intercepts.application_key, environment_intercepts.ports)
         FROM environment_intercepts
@@ -121,6 +121,7 @@ func (q *Queries) GetEnvironmentPass(ctx context.Context, id uuid.UUID) (GetEnvi
 		&i.Environment.BackupStrategy,
 		&i.Environment.PreviousNames,
 		&i.Environment.BackupNamespace,
+		&i.Environment.Lineage,
 		&i.EnvironmentTarget.EnvironmentID,
 		&i.EnvironmentTarget.TargetRevisionID,
 		&i.EnvironmentTarget.ActiveRevisionID,

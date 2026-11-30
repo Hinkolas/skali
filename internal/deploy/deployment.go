@@ -74,6 +74,9 @@ type NewDeployment struct {
 	// FromEnvironmentID records the promotion source; uuid.Nil for a
 	// direct deploy.
 	FromEnvironmentID uuid.UUID
+	// Source is the encoded gitsource.Source the deployment was built
+	// from; nil when none was recorded.
+	Source json.RawMessage
 }
 
 // LastPromotionTargets maps each source environment of the project to the
@@ -125,6 +128,7 @@ func (s *Service) CreateDeployment(ctx context.Context, in NewDeployment) (*stor
 		PruneValues:         in.PruneValues,
 		BypassProtection:    in.BypassProtection,
 		FromEnvironmentID:   utils.NilWhenZero(in.FromEnvironmentID),
+		Source:              in.Source,
 	})
 	if err != nil {
 		if store.IsUniqueViolation(err) {

@@ -24,6 +24,10 @@ type Settings struct {
 	Priority     string
 	// Backup is the automatic backup schedule, nil when off.
 	Backup *BackupSchedule
+	// Lineage is how direct deploys are held to the commit the environment
+	// runs: enforce, warn, or off (gitsource modes). Empty in an update
+	// keeps the stored mode.
+	Lineage string
 }
 
 // BackupSchedule is an environment's automatic backup setting: a five-field
@@ -290,6 +294,7 @@ func settingsOf(env *store.Environment) (Settings, error) {
 		DeployPolicy: env.DeployPolicy,
 		PromoteFrom:  promoteFrom,
 		Priority:     env.Priority,
+		Lineage:      env.Lineage,
 	}
 	if env.BackupSchedule != "" {
 		settings.Backup = &BackupSchedule{
