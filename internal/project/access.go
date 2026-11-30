@@ -12,6 +12,7 @@ import (
 
 	"github.com/Hinkolas/skali/internal/authz"
 	"github.com/Hinkolas/skali/internal/cron"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/store"
 )
 
@@ -219,6 +220,13 @@ func updateEnvironmentSettings(ctx context.Context, q *store.Queries, env *store
 	if !authz.ValidPriority(settings.Priority) {
 		return nil, fmt.Errorf("%w: priority must be normal or high", ErrInvalidSettings)
 	}
+	lineage := settings.Lineage
+	if lineage == "" {
+		lineage = env.Lineage
+	}
+	if !gitsource.ValidMode(lineage) {
+		return nil, fmt.Errorf("%w: lineage must be enforce, warn, or off", ErrInvalidSettings)
+	}
 	backupSchedule, backupRetention, backupStrategy := "", int64(0), authz.BackupStrategyComplete
 	if b := settings.Backup; b != nil {
 		parsed, err := cron.Parse(b.Schedule)
@@ -280,6 +288,7 @@ func updateEnvironmentSettings(ctx context.Context, q *store.Queries, env *store
 		BackupSchedule:         backupSchedule,
 		BackupRetentionSeconds: backupRetention,
 		BackupStrategy:         backupStrategy,
+		Lineage:                lineage,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("project: update environment settings: %w", err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/Hinkolas/skali/internal/build"
 	"github.com/Hinkolas/skali/internal/diagnostic"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -85,6 +86,9 @@ type EnvironmentSettings struct {
 	// Backup is the automatic backup schedule; nil when automatic backups
 	// are off.
 	Backup *BackupSchedule `json:"backup"`
+	// Lineage is how direct deploys are held to the commit the environment
+	// runs: enforce, warn, or off; empty from servers that predate it.
+	Lineage string `json:"lineage,omitempty"`
 }
 
 // BackupSchedule is an environment's automatic backup setting: a
@@ -106,6 +110,7 @@ type EnvironmentSettingsPatch struct {
 	DeployPolicy *string         `json:"deploy_policy,omitempty"`
 	PromoteFrom  *[]string       `json:"promote_from,omitempty"`
 	Priority     *string         `json:"priority,omitempty"`
+	Lineage      *string         `json:"lineage,omitempty"`
 	Backup       json.RawMessage `json:"backup,omitempty"`
 }
 
@@ -282,6 +287,15 @@ type Run struct {
 	// Failure is the one-line reason a failed run recorded; empty when the
 	// run did not fail or recorded none.
 	Failure string `json:"failure,omitempty"`
+	// Deployment is what a deployment, rollback, or restart run changes;
+	// nil on other runs. Only the fields the CLI reads are decoded.
+	Deployment *RunDeployment `json:"deployment,omitempty"`
+}
+
+// RunDeployment is the part of a run's deployment record the CLI shows.
+type RunDeployment struct {
+	// Source is the git commit the run's revision was built from.
+	Source *gitsource.Source `json:"source,omitempty"`
 }
 
 type Attempt struct {
@@ -595,10 +609,17 @@ type DeployRequest struct {
 	// references as part of the deployment; they show as prune rows in the
 	// plan instead of the orphaned advisory.
 	PruneValues bool `json:"prune_values,omitempty"`
-	// BypassProtection asks to deploy into a promote-only environment
-	// anyway; the server consumes it only when the policy would refuse and
-	// then requires environment admin and a fresh session.
+	// BypassProtection asks to deploy into a promote-only environment, or
+	// past the lineage check, anyway; the server consumes it only when a
+	// protection would refuse and then requires environment admin and a
+	// fresh session.
 	BypassProtection bool `json:"bypass_protection,omitempty"`
+	// Source is the commit the checkout is at and Lineage how it relates
+	// to the commit the environment runs. Open only, and only against a
+	// server that serves the environment's source (skalid rejects unknown
+	// fields); Plan never sends them.
+	Source  *gitsource.Source  `json:"source,omitempty"`
+	Lineage *gitsource.Lineage `json:"lineage,omitempty"`
 }
 
 // LocalApplication maps an application's manifest port names to the host
@@ -1006,6 +1027,35 @@ func (c *Client) ProbeRoutes(ctx context.Context, environmentID string) ([]Route
 		return nil, err
 	}
 	return res.Routes, nil
+}
+
+// EnvironmentSource is the environment's lineage mode and the commit it
+// runs.
+type EnvironmentSource struct {
+	Lineage string `json:"lineage"`
+	// Live is nil when the environment runs no recorded commit.
+	Live *LiveSource `json:"live"`
+}
+
+// LiveSource is the commit an environment runs and who deployed it when.
+type LiveSource struct {
+	gitsource.Source
+	Actor      string    `json:"actor"`
+	ActorName  string    `json:"actor_name"`
+	DeployedAt time.Time `json:"deployed_at"`
+}
+
+// GetEnvironmentSource reads the environment's lineage mode and running
+// commit. A server that predates lineage answers 404; ok is false then.
+func (c *Client) GetEnvironmentSource(ctx context.Context, environmentID string) (source *EnvironmentSource, ok bool, err error) {
+	var res EnvironmentSource
+	if err := c.do(ctx, http.MethodGet, "/v1/environments/"+environmentID+"/source", nil, &res); err != nil {
+		if IsNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return &res, true, nil
 }
 
 func (c *Client) EnvironmentStatus(ctx context.Context, environmentID string) (*EnvironmentStatus, error) {

@@ -52,10 +52,25 @@ export interface RunDeployment {
 	revision?: string;
 	/** The environment a promotion copied. */
 	from_environment?: string;
+	/** The git commit the revision was built from; absent when none was recorded. */
+	source?: GitSource;
 	changes?: PlanChange[];
 	values?: RunValueChange[];
 	/** Applications the run restarts, by dotted name. */
 	restarts?: string[];
+}
+
+/** The git state of the checkout a deployment was built from. */
+export interface GitSource {
+	commit: string;
+	tree?: string;
+	/** Absent on a detached HEAD. */
+	branch?: string;
+	subject?: string;
+	/** The project directory had uncommitted changes. */
+	dirty?: boolean;
+	/** The commit was on no remote when it was deployed. */
+	unpushed?: boolean;
 }
 
 /** A plan's value change with the services that use the value (their pods roll, or their routes move). */

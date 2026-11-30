@@ -43,7 +43,14 @@ export interface EnvironmentSettings {
 	priority: 'normal' | 'high';
 	/** null when automatic backups are off; manual snapshots always work. */
 	backup: BackupSchedule | null;
+	/**
+	 * How direct deploys are held to the commit the environment runs;
+	 * absent from servers that predate it.
+	 */
+	lineage?: LineageMode;
 }
+
+export type LineageMode = 'enforce' | 'warn' | 'off';
 
 /** One user's role on a project (membership) or an environment (cell). */
 export interface Member {

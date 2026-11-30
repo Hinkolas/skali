@@ -4,7 +4,7 @@
 // for that service's own history.
 
 import { shortId } from '#lib/format.ts';
-import type { Run } from '#lib/types/runs.ts';
+import type { GitSource, Run } from '#lib/types/runs.ts';
 import { splitService } from './runservices';
 
 // Service changes read in this order, the everyday ones first.
@@ -29,8 +29,10 @@ function names(services: string[]): string {
 }
 
 /**
- * One line saying what a run changed, e.g. "from staging · web, worker
- * updated · main created · 2 values changed". A rollback names the
+ * One line saying what a run changed, e.g. "from staging · 79d53aa main ·
+ * web, worker updated · main created · 2 values changed". The commit is the
+ * one the revision was built from, flagged when it carried uncommitted
+ * changes or was never pushed. A rollback names the
  * revision it returns to. Null for runs that record nothing (backups,
  * stops, and rollouts from before servers recorded changes).
  */
@@ -39,6 +41,7 @@ export function deploymentSummary(run: Run): string | null {
 	if (!deployment) return null;
 	const parts: string[] = [];
 	if (deployment.from_environment) parts.push(`from ${deployment.from_environment}`);
+	if (deployment.source) parts.push(sourceLabel(deployment.source));
 	if (run.kind === 'rollback' && deployment.revision) {
 		parts.push(`to ${shortId(deployment.revision)}`);
 	}
@@ -56,6 +59,17 @@ export function deploymentSummary(run: Run): string | null {
 	if (restarts.length > 0) parts.push(`${names(restarts)} restarted`);
 	if (changes.length === 0 && values === 0 && restarts.length === 0) parts.push('no changes');
 	return parts.join(' · ');
+}
+
+/** "79d53aa main", with "(uncommitted changes)" or "(not pushed)" when it applies. */
+export function sourceLabel(source: GitSource): string {
+	let label = source.commit.slice(0, 7);
+	if (source.branch) label += ` ${source.branch}`;
+	const notes = [source.dirty && 'uncommitted changes', source.unpushed && 'not pushed'].filter(
+		Boolean
+	);
+	if (notes.length > 0) label += ` (${notes.join(', ')})`;
+	return label;
 }
 
 export interface ServiceChange {

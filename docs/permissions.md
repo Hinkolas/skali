@@ -253,6 +253,39 @@ plan and open). It is recorded on the deployment and its run
 (`bypass_protection`), shown under the plan and in the ready summary, by
 `skali run list`, and by the Studio's run list and run panel.
 
+## Lineage
+
+The second protection guards against a deploy that silently drops what an
+environment runs. Every direct deploy records the git commit its checkout
+is at (`source` on the open, stored on the deployment and the run), and the
+latest promoted deployment of the target revision names the commit the
+environment runs (`GET /v1/environments/{id}/source`, read access). Before
+it opens, the CLI compares its checkout with that commit and reports the
+verdict as `lineage` (`base`, the commit compared with, and `relation`).
+
+The environment setting `lineage` decides what happens, for direct deploys
+only (promotions, redeploys, and rollbacks carry the commit of the revision
+they run and are not checked):
+
+- `enforce` (default): a relation that does not keep the running commit
+  (`behind`, `diverged`, `unknown`, or `unverified`, which is also what an
+  open without `lineage` counts as) is refused with `403 lineage_diverged`.
+  The bypass is the same `bypass_protection` as above, under the same
+  rules: environment `admin`, a fresh session, recorded on the run;
+- `warn`: the deploy goes ahead and the CLI says what it drops;
+- `off`: nothing is compared; sources are still recorded.
+
+A `lineage.base` that is no longer the running commit answers
+`409 lineage_changed`, so a verdict cannot outlive a deploy that landed in
+between. An environment that runs no recorded commit (first deploy, or
+everything so far came from outside git) passes. Changing the setting is
+an environment settings change: environment `admin`, audited like the
+others.
+
+The check is advisory against a dishonest client: the CLI does the git work
+and the server trusts its verdict. It stops accidents (a stale checkout, a
+teammate's unpushed commit), not a deliberate bypass of the client.
+
 ## Priority
 
 `priority: high` marks environments that must keep running when resources
@@ -328,8 +361,9 @@ accident. Error semantics: non-member of the project answers 404
 `not_found`; a locked environment or an insufficient role answers 403
 `forbidden` with a message naming the required role ("maintain on
 environment production required: this deploy changes the definition");
-protection answers 403 `environment_protected`; a bypass without a fresh
-session answers 403 `reauth_required`.
+protection answers 403 `environment_protected`, the lineage check 403
+`lineage_diverged`; a bypass without a fresh session answers 403
+`reauth_required`.
 
 Public (no session): `GET /healthz`, `GET /.well-known/skali-edge` (the
 edge identity the reconciler probes route domains for, answered on every
@@ -413,7 +447,8 @@ their environment first):
 | `PUT .../values`, `DELETE .../values/{name}` | E:maintain |
 | `GET .../revisions`, `GET /revisions/{id}`, `GET .../target` | E:read |
 | `PUT .../target` (rollback) | E:deploy (allowed under promote-only) |
-| `POST .../plan`, `POST .../deployments` | E:deploy when the definition is unchanged or for a promotion, E:maintain when it changes, is the first, stages values (`candidate_id`), or prunes values; plus policy and bypass rules; promote needs E:read on the source (a source outside the project answers 404); refused before any preview work |
+| `GET .../source` (the running commit and lineage mode) | E:read |
+| `POST .../plan`, `POST .../deployments` | E:deploy when the definition is unchanged or for a promotion, E:maintain when it changes, is the first, stages values (`candidate_id`), or prunes values; plus policy, lineage, and bypass rules; promote needs E:read on the source (a source outside the project answers 404); refused before any preview work |
 | `GET /deployments/{id}` | E:read |
 | `POST /deployments/{id}/complete`, `.../fail` | E:deploy |
 | `POST /runs/{id}/cancel` | E:deploy |

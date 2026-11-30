@@ -20,6 +20,7 @@ import (
 	"github.com/Hinkolas/skali/internal/buildstore"
 	"github.com/Hinkolas/skali/internal/compiler"
 	"github.com/Hinkolas/skali/internal/diagnostic"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/journal"
 	"github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/plan"
@@ -301,9 +302,17 @@ type OpenInput struct {
 	// Stateful services are untouched: force recreates pods, never data.
 	Force bool
 	// BypassProtection records that the API consumed an environment
-	// admin's explicit bypass of the promote-only policy; the handler has
-	// already verified role and session freshness.
+	// admin's explicit bypass of the promote-only policy or the lineage
+	// check; the handler has already verified role and session freshness.
 	BypassProtection bool
+	// Source is the commit a direct deploy was built from, as the client
+	// reported it; nil outside git. A promotion or redeploy ignores it and
+	// carries the source of the revision it re-runs.
+	Source *gitsource.Source
+	// Lineage is the client's verdict on Source against the commit the
+	// environment runs, which the handler already enforced; the run's
+	// transcript states it.
+	Lineage *gitsource.Lineage
 }
 
 // Opened is one accepted deployment: the coordination row, its run, and
@@ -522,9 +531,20 @@ func (s *Service) Open(ctx context.Context, in OpenInput) (*Opened, error) {
 		return nil, ErrRegistryDisabled
 	}
 
+	// A direct deploy records the commit it was built from; a promotion or
+	// redeploy re-runs a revision, so it carries that revision's commit.
+	source := in.Source
+	if src != nil {
+		live, err := s.revisionSource(ctx, src.RevisionID)
+		if err != nil {
+			return nil, err
+		}
+		source = live.source()
+	}
+
 	// The run records what the deployer confirmed; promotion replaces the
 	// plan with the stored revision's.
-	document := RunDeployment{}
+	document := RunDeployment{Source: source}
 	document.setPlan(preview.Plan, preview.Candidate)
 	if src != nil && !in.Redeploy {
 		document.FromEnvironment = src.Environment
@@ -551,7 +571,7 @@ func (s *Service) Open(ctx context.Context, in OpenInput) (*Opened, error) {
 		return nil, err
 	}
 
-	opened, err := s.openUnderRun(ctx, in, env, run.ID, preview)
+	opened, err := s.openUnderRun(ctx, in, env, run.ID, preview, source)
 	if err != nil {
 		return nil, s.abandonOpen(ctx, in.Journal, run.ID, err)
 	}
@@ -581,7 +601,8 @@ func (s *Service) abandonOpen(ctx context.Context, jsvc *journal.Service, runID 
 	return cause
 }
 
-func (s *Service) openUnderRun(ctx context.Context, in OpenInput, env store.Environment, runID uuid.UUID, preview *Preview) (*Opened, error) {
+func (s *Service) openUnderRun(ctx context.Context, in OpenInput, env store.Environment, runID uuid.UUID, preview *Preview,
+	source *gitsource.Source) (*Opened, error) {
 	redactor, err := s.values.Redactor(ctx, env.ID, in.CandidateID)
 	if err != nil {
 		return nil, err
@@ -614,6 +635,12 @@ func (s *Service) openUnderRun(ctx context.Context, in OpenInput, env store.Envi
 	if err != nil {
 		return nil, fmt.Errorf("deploy: encode actions: %w", err)
 	}
+	var encodedSource json.RawMessage
+	if source != nil {
+		if encodedSource, err = json.Marshal(source); err != nil {
+			return nil, fmt.Errorf("deploy: encode source: %w", err)
+		}
+	}
 	var encodedLocals json.RawMessage
 	if len(in.LocalApplications) > 0 {
 		if encodedLocals, err = json.Marshal(in.LocalApplications); err != nil {
@@ -634,6 +661,7 @@ func (s *Service) openUnderRun(ctx context.Context, in OpenInput, env store.Envi
 		PruneValues:         in.PruneValues,
 		BypassProtection:    in.BypassProtection,
 		FromEnvironmentID:   in.FromEnvironmentID,
+		Source:              encodedSource,
 	})
 	if err != nil {
 		return nil, err
@@ -679,6 +707,12 @@ func (s *Service) openUnderRun(ctx context.Context, in OpenInput, env store.Envi
 	if err := s.instantStep(ctx, in.Journal, runID, redactor, "validate", "Validate project definition",
 		"definition "+utils.ShortChecksum(preview.Candidate.DefinitionHash)+" validated"); err != nil {
 		return nil, err
+	}
+	if source != nil {
+		if err := s.instantStep(ctx, in.Journal, runID, redactor, "source", "Record source",
+			describeSource(source, in.Lineage)); err != nil {
+			return nil, err
+		}
 	}
 	for _, warning := range preview.Warnings {
 		if err := s.instantStep(ctx, in.Journal, runID, redactor, warning.Code, "Backup policy warning", warning.Message); err != nil {
@@ -1482,7 +1516,8 @@ type promotionSource struct {
 	Actions             []ArtifactAction
 	Artifacts           map[string]revision.Artifact
 	// Revision is the source environment's active revision.
-	Revision *revision.Revision
+	Revision   *revision.Revision
+	RevisionID uuid.UUID
 }
 
 // loadPromotionSource resolves the source environment and its active
@@ -1563,6 +1598,7 @@ func (s *Service) loadSourceRevision(ctx context.Context, env store.Environment,
 		Actions:             actions,
 		Artifacts:           document.Artifacts,
 		Revision:            document,
+		RevisionID:          row.ID,
 	}, nil
 }
 

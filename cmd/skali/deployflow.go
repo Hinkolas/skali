@@ -98,6 +98,10 @@ type deployOptions struct {
 	// SkipReadySummary leaves the route summary under the ready line to the
 	// caller; dev prints its own with the dashboard and host dev processes.
 	SkipReadySummary bool
+	// SkipLineage neither records the checkout's git commit nor compares
+	// it with the commit the environment runs; dev sets it, since a local
+	// dev environment follows whatever the checkout has.
+	SkipLineage bool
 }
 
 // project bundles everything the flow knows about the local checkout.
@@ -1976,6 +1980,16 @@ func runDeployFlow(command *cobra.Command, opts *deployOptions, planOnly bool) (
 			fmt.Sprintf("%s role cannot stage values", target.access)})
 	}
 
+	// The checkout's commit against the one the environment runs: printed
+	// with the header, enforced once the plan says there is something to
+	// deploy.
+	var lineage *deployLineage
+	if !opts.SkipLineage {
+		if lineage, err = inspectLineage(ctx, out, api, environmentID, project.Root); err != nil {
+			return "", err
+		}
+	}
+
 	// The environment status is fetched before hashing because it carries
 	// the cluster's node platforms, which are part of every input hash.
 	var envStatus *client.EnvironmentStatus
@@ -2005,6 +2019,7 @@ func runDeployFlow(command *cobra.Command, opts *deployOptions, planOnly bool) (
 		PruneValues:         opts.PruneValues,
 		BypassProtection:    opts.BypassProtection,
 	}
+	lineage.request(&request)
 
 	activeChecksum := ""
 	if envStatus != nil && envStatus.ActiveRevision != nil {
@@ -2034,6 +2049,9 @@ func runDeployFlow(command *cobra.Command, opts *deployOptions, planOnly bool) (
 	}
 	printHealthHints(out, project.Result)
 	if planOnly {
+		if !planned.UpToDate {
+			_ = lineage.enforce(out, opts.Environment, target.access, opts, true)
+		}
 		return deployOutcomePlanned, nil
 	}
 	if planned.UpToDate && !opts.Force {
@@ -2045,6 +2063,9 @@ func runDeployFlow(command *cobra.Command, opts *deployOptions, planOnly bool) (
 	}
 	if planned.UpToDate {
 		fmt.Fprintln(out, "\nnothing changed; deploying anyway (--force restarts the application workloads)")
+	}
+	if err := lineage.enforce(out, opts.Environment, target.access, opts, false); err != nil {
+		return "", err
 	}
 
 	if err := confirmPlan(ctx, out, opts, planned, &request); err != nil {

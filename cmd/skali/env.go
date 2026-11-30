@@ -14,6 +14,7 @@ import (
 	"github.com/Hinkolas/skali/internal/client"
 	"github.com/Hinkolas/skali/internal/cliprompt"
 	"github.com/Hinkolas/skali/internal/clirender"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/naming"
 )
 
@@ -217,18 +218,20 @@ func newEnvCreateCommand() *cobra.Command {
 
 func newEnvSetCommand() *cobra.Command {
 	var project, environment, remote string
-	var maxRole, deployPolicy, promoteFrom, priority string
+	var maxRole, deployPolicy, promoteFrom, priority, lineage string
 	var yes bool
 	command := &cobra.Command{
 		Use:   "set",
-		Short: "Change an environment's ceiling, deploy policy, or priority",
+		Short: "Change an environment's ceiling, deploy policy, lineage check, or priority",
 		Long: "Changes settings of the bound environment (or --env); only the\n" +
 			"flags given change. --max-role caps the roles members inherit from their\n" +
 			"project role (explicit per-environment roles and project admins are not\n" +
 			"capped). --deploy-policy promote-only refuses direct deploys; --promote-from\n" +
 			"names the environments promotions may come from (any to allow every\n" +
-			"environment of the project). Raising --priority to high is instance admin\n" +
-			"only.",
+			"environment of the project). --lineage holds direct deploys to the commit\n" +
+			"the environment runs: enforce refuses a checkout that does not contain it\n" +
+			"(environment admins may pass --bypass-protection), warn only says so, off\n" +
+			"skips the check. Raising --priority to high is instance admin only.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			ctx := command.Context()
@@ -264,8 +267,14 @@ func newEnvSetCommand() *cobra.Command {
 				}
 				patch.Priority = &priority
 			}
-			if patch.MaxRole == nil && patch.DeployPolicy == nil && patch.PromoteFrom == nil && patch.Priority == nil {
-				return errors.New("nothing to change: give --max-role, --deploy-policy, --promote-from, and/or --priority")
+			if lineage != "" {
+				if !gitsource.ValidMode(lineage) {
+					return errors.New("--lineage must be enforce, warn, or off")
+				}
+				patch.Lineage = &lineage
+			}
+			if patch.MaxRole == nil && patch.DeployPolicy == nil && patch.PromoteFrom == nil && patch.Priority == nil && patch.Lineage == nil {
+				return errors.New("nothing to change: give --max-role, --deploy-policy, --promote-from, --lineage, and/or --priority")
 			}
 			scope, err := resolveEnvScope(ctx, project, environment, remote)
 			if err != nil {
@@ -316,6 +325,8 @@ func newEnvSetCommand() *cobra.Command {
 	command.Flags().StringVar(&deployPolicy, "deploy-policy", "", "direct or promote-only")
 	command.Flags().StringVar(&promoteFrom, "promote-from", "", "comma-separated source environments for promotions, or any")
 	command.Flags().StringVar(&priority, "priority", "", "normal or high")
+	command.Flags().StringVar(&lineage, "lineage", "",
+		"enforce, warn, or off: how direct deploys are held to the commit the environment runs")
 	command.Flags().BoolVar(&yes, "yes", false, "skip the confirmation")
 	return command
 }
@@ -353,6 +364,9 @@ func settingsChanges(current *client.EnvironmentSettings, patch client.Environme
 	}
 	if patch.Priority != nil {
 		row("priority", current.Priority, *patch.Priority)
+	}
+	if patch.Lineage != nil {
+		row("lineage", current.Lineage, *patch.Lineage)
 	}
 	return rows
 }
@@ -397,6 +411,9 @@ func printEnvironmentSettings(out io.Writer, scope *accessScope, environment *cl
 	fmt.Fprintf(out, "max role       %s\n", environment.Settings.MaxRole)
 	fmt.Fprintf(out, "deploy policy  %s\n", describeDeployPolicy(environment.Settings))
 	fmt.Fprintf(out, "priority       %s\n", environment.Settings.Priority)
+	if environment.Settings.Lineage != "" {
+		fmt.Fprintf(out, "lineage        %s\n", environment.Settings.Lineage)
+	}
 	fmt.Fprintf(out, "backups        %s\n", describeBackupScheduleLong(environment.Settings.Backup))
 }
 

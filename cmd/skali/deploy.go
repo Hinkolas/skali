@@ -47,6 +47,13 @@ func newDeployCommand() *cobra.Command {
 			"remembered for the environment in .skali/, else a one-time pick among\n" +
 			"the checkout's .env/.env.* files that is remembered from then on;\n" +
 			"--pick-env-file asks again. Without env files the stored values apply.\n\n" +
+			"The deploy records the git commit it builds from and compares the\n" +
+			"checkout with the commit the environment runs, fetching the remotes\n" +
+			"once when that commit is not local. An environment with lineage\n" +
+			"enforce (the default) refuses a checkout that does not contain it,\n" +
+			"such as one that is behind, diverged, or missing an unpushed commit\n" +
+			"another checkout deployed; environment admins may pass\n" +
+			"--bypass-protection. skali env set --lineage warn or off relaxes it.\n\n" +
 			"Builds and pushes need this terminal, so Ctrl-C during them (or\n" +
 			"closing the terminal) cancels the deployment. Once they are done the\n" +
 			"run continues on the server and the live view says so: d detaches\n" +
@@ -102,7 +109,7 @@ func addDeployFlags(command *cobra.Command, opts *deployOptions) {
 	command.Flags().BoolVar(&opts.PruneValues, "prune-values", false,
 		"remove stored values the manifest no longer references as part of this deployment")
 	command.Flags().BoolVar(&opts.BypassProtection, "bypass-protection", false,
-		"deploy into a promote-only environment anyway (environment admins with a recent login; recorded on the run)")
+		"deploy into a promote-only environment, or over a commit this checkout does not contain, anyway (environment admins with a recent login; recorded on the run)")
 }
 
 // validateFromFlags rejects build machinery combined with a promotion:

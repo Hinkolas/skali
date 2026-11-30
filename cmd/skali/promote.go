@@ -190,6 +190,16 @@ func runPromoteFlow(command *cobra.Command, opts *deployOptions, planOnly bool) 
 		}
 	}
 
+	// A promotion carries the commit the source runs; say which. Not
+	// compared with any checkout: it re-runs a revision that already ran.
+	if source, ok, err := api.GetEnvironmentSource(ctx, promote.source.ID); err == nil && ok && source.Live != nil {
+		value := source.Live.Short()
+		if source.Live.Branch != "" {
+			value += " " + source.Live.Branch
+		}
+		printHeader(out, style, headerRow{"source", value, "as " + opts.From + " runs it"})
+	}
+
 	activeChecksum := ""
 	if status, err := api.EnvironmentStatus(ctx, environmentID); err == nil {
 		if status.ActiveRevision != nil {

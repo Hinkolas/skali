@@ -13,6 +13,7 @@ import (
 
 	"github.com/Hinkolas/skali/internal/authz"
 	"github.com/Hinkolas/skali/internal/deploy"
+	"github.com/Hinkolas/skali/internal/gitsource"
 	"github.com/Hinkolas/skali/internal/journal"
 	"github.com/Hinkolas/skali/internal/module"
 	"github.com/Hinkolas/skali/internal/project"
@@ -66,6 +67,9 @@ type environmentSettingsPayload struct {
 	Priority     string   `json:"priority"`
 	// Backup is always present: null when automatic backups are off.
 	Backup *backupSchedulePayload `json:"backup"`
+	// Lineage is how direct deploys are held to the commit the
+	// environment runs: enforce, warn, or off.
+	Lineage string `json:"lineage"`
 }
 
 // backupSchedulePayload is the automatic backup schedule on the wire.
@@ -112,6 +116,7 @@ func newEnvironmentSettingsPayload(settings authz.Settings) *environmentSettings
 		DeployPolicy: settings.DeployPolicy,
 		PromoteFrom:  promoteFrom,
 		Priority:     settings.Priority,
+		Lineage:      settings.Lineage,
 	}
 	if b := settings.Backup; b != nil {
 		payload.Backup = &backupSchedulePayload{
@@ -292,6 +297,7 @@ func (h *environmentsHandlers) update(w http.ResponseWriter, r *http.Request) {
 		DeployPolicy *string   `json:"deploy_policy"`
 		PromoteFrom  *[]string `json:"promote_from"`
 		Priority     *string   `json:"priority"`
+		Lineage      *string   `json:"lineage"`
 		// Backup: null turns automatic backups off, an object sets the
 		// schedule, absent leaves it unchanged.
 		Backup optionalBackup `json:"backup"`
@@ -301,7 +307,7 @@ func (h *environmentsHandlers) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name != nil {
-		if req.MaxRole != nil || req.DeployPolicy != nil || req.PromoteFrom != nil || req.Priority != nil || req.Backup.set {
+		if req.MaxRole != nil || req.DeployPolicy != nil || req.PromoteFrom != nil || req.Priority != nil || req.Lineage != nil || req.Backup.set {
 			writeError(w, http.StatusBadRequest, codeBadRequest, "rename separately from settings changes")
 			return
 		}
@@ -316,9 +322,9 @@ func (h *environmentsHandlers) update(w http.ResponseWriter, r *http.Request) {
 		}{newEnvironmentPayload(updated, environmentGrantFrom(r.Context()).Role)})
 		return
 	}
-	if req.MaxRole == nil && req.DeployPolicy == nil && req.PromoteFrom == nil && req.Priority == nil && !req.Backup.set {
+	if req.MaxRole == nil && req.DeployPolicy == nil && req.PromoteFrom == nil && req.Priority == nil && req.Lineage == nil && !req.Backup.set {
 		writeError(w, http.StatusBadRequest, codeBadRequest,
-			"nothing to update: provide max_role, deploy_policy, promote_from, priority, and/or backup")
+			"nothing to update: provide max_role, deploy_policy, promote_from, priority, lineage, and/or backup")
 		return
 	}
 	settings, err := authz.SettingsOf(env)
@@ -340,6 +346,13 @@ func (h *environmentsHandlers) update(w http.ResponseWriter, r *http.Request) {
 	if req.PromoteFrom != nil {
 		settings.PromoteFrom = *req.PromoteFrom
 	}
+	if req.Lineage != nil {
+		if !gitsource.ValidMode(*req.Lineage) {
+			writeError(w, http.StatusBadRequest, codeBadRequest, "lineage must be enforce, warn, or off")
+			return
+		}
+		settings.Lineage = *req.Lineage
+	}
 	if req.Priority != nil {
 		if *req.Priority == authz.PriorityHigh && settings.Priority != authz.PriorityHigh && !isInstanceAdmin(r) {
 			writeError(w, http.StatusForbidden, codeForbidden, "instance admin required to raise an environment to high priority")
@@ -360,9 +373,11 @@ func (h *environmentsHandlers) update(w http.ResponseWriter, r *http.Request) {
 	}
 	logAccessChange(r, "environment settings changed", "environment", env.ID.String(),
 		map[string]any{"max_role": env.MaxRole, "deploy_policy": env.DeployPolicy, "promote_from": env.PromoteFrom, "priority": env.Priority,
-			"backup_schedule": env.BackupSchedule, "backup_retention_seconds": env.BackupRetentionSeconds, "backup_strategy": env.BackupStrategy},
+			"backup_schedule": env.BackupSchedule, "backup_retention_seconds": env.BackupRetentionSeconds, "backup_strategy": env.BackupStrategy,
+			"lineage": env.Lineage},
 		map[string]any{"max_role": updated.MaxRole, "deploy_policy": updated.DeployPolicy, "promote_from": updated.PromoteFrom, "priority": updated.Priority,
-			"backup_schedule": updated.BackupSchedule, "backup_retention_seconds": updated.BackupRetentionSeconds, "backup_strategy": updated.BackupStrategy})
+			"backup_schedule": updated.BackupSchedule, "backup_retention_seconds": updated.BackupRetentionSeconds, "backup_strategy": updated.BackupStrategy,
+			"lineage": updated.Lineage})
 	if updated.Priority != env.Priority && h.reconcile != nil {
 		// Priority renders live from the environment row: the kernel
 		// re-applies the application workloads with the new class and the

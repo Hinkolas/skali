@@ -3162,6 +3162,9 @@ paths:
                 priority:
                   type: string
                   enum: [normal, high]
+                lineage:
+                  type: string
+                  enum: [enforce, warn, off]
                 backup:
                   description: The automatic backup schedule, or null to turn automatic backups off.
                   oneOf:
@@ -3613,6 +3616,57 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /v1/environments/{id}/source:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getEnvironmentSource
+      summary: Read the commit the environment runs
+      description: |
+        The environment's lineage mode and the git commit it runs: the
+        source of the latest promoted deployment of its target revision,
+        with the deployer and when the deployment promoted. `live` is null
+        when the environment runs no recorded commit. A deploying client
+        compares its checkout with it before it plans and reports the
+        verdict as the open's `lineage`.
+      tags: [deployments]
+      responses:
+        "200":
+          description: The lineage mode and the running commit.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lineage, live]
+                properties:
+                  lineage:
+                    type: string
+                    enum: [enforce, warn, off]
+                  live:
+                    oneOf:
+                      - type: "null"
+                      - allOf:
+                          - $ref: "#/components/schemas/GitSource"
+                          - type: object
+                            required: [actor, deployed_at]
+                            properties:
+                              actor:
+                                type: string
+                                description: The deployer's user id.
+                              actor_name:
+                                type: string
+                                description: The deployer's name, or email when they have none; absent when the user is gone.
+                              deployed_at:
+                                type: string
+                                format: date-time
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /v1/environments/{id}/plan:
     parameters:
       - name: id
@@ -3704,7 +3758,12 @@ paths:
         promotions from sources outside its `promote_from` list unless
         `bypass_protection` is set by an environment admin with a fresh
         session (`403 reauth_required` otherwise); a consumed bypass is
-        recorded on the deployment and its run.
+        recorded on the deployment and its run. A direct deploy into an
+        environment whose `lineage` is `enforce` and that runs a recorded
+        commit answers `403 lineage_diverged` when its `lineage` does not
+        keep that commit, unless `bypass_protection` is set under the same
+        rules, and `409 lineage_changed` when `lineage.base` is no longer
+        the commit the environment runs.
       tags: [deployments]
       requestBody:
         required: true
@@ -3740,7 +3799,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            `deployment_in_flight` or `destructive_change`, or `conflict`
+            `deployment_in_flight` or `destructive_change`, or
+            `lineage_changed` when the environment runs another commit than
+            `lineage.base`, or `conflict`
             when the promotion source environment has no active revision, or
             `unsupported_schema` when a stored revision or definition
             document was written by another build, or `restore_incomplete`
@@ -4642,7 +4703,11 @@ components:
         `priority` marks environments that keep running when resources are
         tight; creating with or raising to `high` is instance-admin only.
         `backup` is the automatic backup schedule, null when off.
-      required: [max_role, deploy_policy, promote_from, priority, backup]
+        `lineage` holds direct deploys to the commit the environment runs:
+        `enforce` refuses a checkout that does not contain it unless an
+        environment admin bypasses protection, `warn` only says so, `off`
+        skips the check. New environments enforce.
+      required: [max_role, deploy_policy, promote_from, priority, backup, lineage]
       properties:
         max_role: { $ref: "#/components/schemas/AccessRole" }
         deploy_policy:
@@ -4659,6 +4724,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/BackupSchedule"
             - type: "null"
+        lineage:
+          type: string
+          enum: [enforce, warn, off]
 
     BackupSchedule:
       type: object
@@ -5272,6 +5340,13 @@ components:
         from_environment:
           type: string
           description: Name of the environment a promotion copied.
+        source:
+          $ref: "#/components/schemas/GitSource"
+          description: |
+            The git commit the revision was built from: the deployer's
+            checkout for a direct deploy, the re-run revision's for a
+            promotion, redeploy, or rollback. Absent when none was
+            recorded.
         changes:
           type: array
           description: Service changes the plan makes.
@@ -7160,6 +7235,51 @@ components:
             storage driver cannot enforce their sizes (the local driver
             has no volume quotas). Advisory only.
 
+    GitSource:
+      type: object
+      description: |
+        The git state of the checkout a deployment was built from, as the
+        deploying client read it.
+      required: [commit]
+      properties:
+        commit:
+          type: string
+          description: Full object name of the commit.
+        tree:
+          type: string
+          description: Full object name of the commit's tree; matches a squash-merged or rebased copy.
+        branch:
+          type: string
+          description: Checked-out branch; absent on a detached HEAD.
+        subject:
+          type: string
+          description: First line of the commit message.
+        dirty:
+          type: boolean
+          description: The project directory had uncommitted changes.
+        unpushed:
+          type: boolean
+          description: The repository had remotes and none of their tracking branches contained the commit.
+
+    Lineage:
+      type: object
+      description: |
+        How the deploying checkout relates to the commit the environment
+        runs, compared by the client. `base` is that commit (empty when the
+        environment runs none); the server answers `409 lineage_changed`
+        when the environment runs another commit by now. `none`, `same`,
+        `ahead`, and `contains` keep everything the environment runs;
+        `behind`, `diverged`, `unknown` (the commit is not in the checkout
+        or on its remotes), and `unverified` (no source to compare) do not.
+        An open without `lineage` counts as `unverified`.
+      required: [base, relation]
+      properties:
+        base:
+          type: string
+        relation:
+          type: string
+          enum: [none, same, ahead, contains, behind, diverged, unknown, unverified]
+
     OpenDeploymentRequest:
       type: object
       description: |
@@ -7223,9 +7343,16 @@ components:
         bypass_protection:
           type: boolean
           description: |
-            Deploy into a promote-only environment anyway; see the same
-            field on PlanRequest. A consumed bypass is recorded on the
-            deployment and its run.
+            Deploy into a promote-only environment, or past an enforced
+            lineage check, anyway; see the same field on PlanRequest. A
+            consumed bypass is recorded on the deployment and its run.
+        source:
+          $ref: "#/components/schemas/GitSource"
+          description: |
+            The commit the deploying checkout is at; direct deploys only,
+            omitted outside git. Recorded on the deployment and its run.
+        lineage:
+          $ref: "#/components/schemas/Lineage"
 
     Deployment:
       type: object

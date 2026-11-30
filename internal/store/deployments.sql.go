@@ -16,10 +16,11 @@ const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (
     id, project_id, environment_id, definition_version_id,
     candidate_id, run_id, actor, build_executor, actions, restart,
-    local_applications, prune_values, bypass_protection, from_environment_id
+    local_applications, prune_values, bypass_protection, from_environment_id,
+    source
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source
 `
 
 type CreateDeploymentParams struct {
@@ -37,6 +38,7 @@ type CreateDeploymentParams struct {
 	PruneValues         bool
 	BypassProtection    bool
 	FromEnvironmentID   *uuid.UUID
+	Source              []byte
 }
 
 func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentParams) (Deployment, error) {
@@ -55,6 +57,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		arg.PruneValues,
 		arg.BypassProtection,
 		arg.FromEnvironmentID,
+		arg.Source,
 	)
 	var i Deployment
 	err := row.Scan(
@@ -76,12 +79,13 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.PruneValues,
 		&i.BypassProtection,
 		&i.FromEnvironmentID,
+		&i.Source,
 	)
 	return i, err
 }
 
 const getDeploymentByID = `-- name: GetDeploymentByID :one
-SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id FROM deployments WHERE id = $1
+SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source FROM deployments WHERE id = $1
 `
 
 func (q *Queries) GetDeploymentByID(ctx context.Context, id uuid.UUID) (Deployment, error) {
@@ -106,12 +110,13 @@ func (q *Queries) GetDeploymentByID(ctx context.Context, id uuid.UUID) (Deployme
 		&i.PruneValues,
 		&i.BypassProtection,
 		&i.FromEnvironmentID,
+		&i.Source,
 	)
 	return i, err
 }
 
 const getDeploymentByRunID = `-- name: GetDeploymentByRunID :one
-SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id FROM deployments WHERE run_id = $1
+SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source FROM deployments WHERE run_id = $1
 `
 
 func (q *Queries) GetDeploymentByRunID(ctx context.Context, runID *uuid.UUID) (Deployment, error) {
@@ -136,12 +141,13 @@ func (q *Queries) GetDeploymentByRunID(ctx context.Context, runID *uuid.UUID) (D
 		&i.PruneValues,
 		&i.BypassProtection,
 		&i.FromEnvironmentID,
+		&i.Source,
 	)
 	return i, err
 }
 
 const getPreparingDeploymentForEnvironment = `-- name: GetPreparingDeploymentForEnvironment :one
-SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id FROM deployments WHERE environment_id = $1 AND status = 'preparing'
+SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source FROM deployments WHERE environment_id = $1 AND status = 'preparing'
 `
 
 // Row lock so status transitions are guarded under the lifecycle machine.
@@ -167,7 +173,32 @@ func (q *Queries) GetPreparingDeploymentForEnvironment(ctx context.Context, envi
 		&i.PruneValues,
 		&i.BypassProtection,
 		&i.FromEnvironmentID,
+		&i.Source,
 	)
+	return i, err
+}
+
+const getRevisionDeploymentSource = `-- name: GetRevisionDeploymentSource :one
+SELECT source, actor, updated_at FROM deployments
+WHERE revision_id = $1 AND status = 'promoted'
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+type GetRevisionDeploymentSourceRow struct {
+	Source    []byte
+	Actor     string
+	UpdatedAt time.Time
+}
+
+// The source and deployer of the latest promoted deployment of a revision:
+// what commit the revision was last deployed from. A revision dedupes per
+// environment, so a forced redeploy of the same content from a newer
+// commit takes over. No row when no deployment promoted the revision.
+func (q *Queries) GetRevisionDeploymentSource(ctx context.Context, revisionID *uuid.UUID) (GetRevisionDeploymentSourceRow, error) {
+	row := q.db.QueryRow(ctx, getRevisionDeploymentSource, revisionID)
+	var i GetRevisionDeploymentSourceRow
+	err := row.Scan(&i.Source, &i.Actor, &i.UpdatedAt)
 	return i, err
 }
 
@@ -208,7 +239,7 @@ func (q *Queries) LastPromotionTargets(ctx context.Context, projectID uuid.UUID)
 }
 
 const listDeploymentsForEnvironment = `-- name: ListDeploymentsForEnvironment :many
-SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id FROM deployments
+SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source FROM deployments
 WHERE environment_id = $1
 ORDER BY created_at DESC
 LIMIT $2
@@ -247,6 +278,7 @@ func (q *Queries) ListDeploymentsForEnvironment(ctx context.Context, arg ListDep
 			&i.PruneValues,
 			&i.BypassProtection,
 			&i.FromEnvironmentID,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +291,7 @@ func (q *Queries) ListDeploymentsForEnvironment(ctx context.Context, arg ListDep
 }
 
 const listServerOwnedPreparingDeployments = `-- name: ListServerOwnedPreparingDeployments :many
-SELECT deployments.id, deployments.project_id, deployments.environment_id, deployments.definition_version_id, deployments.candidate_id, deployments.status, deployments.revision_id, deployments.run_id, deployments.actor, deployments.build_executor, deployments.actions, deployments.created_at, deployments.updated_at, deployments.restart, deployments.local_applications, deployments.prune_values, deployments.bypass_protection, deployments.from_environment_id FROM deployments
+SELECT deployments.id, deployments.project_id, deployments.environment_id, deployments.definition_version_id, deployments.candidate_id, deployments.status, deployments.revision_id, deployments.run_id, deployments.actor, deployments.build_executor, deployments.actions, deployments.created_at, deployments.updated_at, deployments.restart, deployments.local_applications, deployments.prune_values, deployments.bypass_protection, deployments.from_environment_id, deployments.source FROM deployments
 JOIN steps ON steps.run_id = deployments.run_id
 WHERE deployments.status = 'preparing'
   AND steps.key = 'artifacts'
@@ -298,6 +330,7 @@ func (q *Queries) ListServerOwnedPreparingDeployments(ctx context.Context) ([]De
 			&i.PruneValues,
 			&i.BypassProtection,
 			&i.FromEnvironmentID,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}
@@ -310,7 +343,7 @@ func (q *Queries) ListServerOwnedPreparingDeployments(ctx context.Context) ([]De
 }
 
 const listStalePreparingDeployments = `-- name: ListStalePreparingDeployments :many
-SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id FROM deployments WHERE status = 'preparing' AND updated_at < $1
+SELECT id, project_id, environment_id, definition_version_id, candidate_id, status, revision_id, run_id, actor, build_executor, actions, created_at, updated_at, restart, local_applications, prune_values, bypass_protection, from_environment_id, source FROM deployments WHERE status = 'preparing' AND updated_at < $1
 `
 
 func (q *Queries) ListStalePreparingDeployments(ctx context.Context, updatedAt time.Time) ([]Deployment, error) {
@@ -341,6 +374,7 @@ func (q *Queries) ListStalePreparingDeployments(ctx context.Context, updatedAt t
 			&i.PruneValues,
 			&i.BypassProtection,
 			&i.FromEnvironmentID,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}

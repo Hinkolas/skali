@@ -57,7 +57,13 @@ const (
 	codeInvalidValues           = "invalid_values"
 	codeUnsupportedSchema       = "unsupported_schema"
 	codeEnvironmentProtected    = "environment_protected"
-	codeProjectDeleting         = "project_deleting"
+	// codeLineageDiverged: the checkout does not contain the commit the
+	// environment runs, and its lineage mode enforces that it must.
+	codeLineageDiverged = "lineage_diverged"
+	// codeLineageChanged: the environment moved to another commit after
+	// the client compared its checkout; the client checks again.
+	codeLineageChanged  = "lineage_changed"
+	codeProjectDeleting = "project_deleting"
 
 	// codeUnsupportedTransition: the change would move a live database or
 	// bucket (engine, version, isolation, visibility, versioning), which

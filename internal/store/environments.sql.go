@@ -34,7 +34,7 @@ func (q *Queries) CountEnvironmentBackupSchedules(ctx context.Context) (CountEnv
 const createEnvironment = `-- name: CreateEnvironment :one
 INSERT INTO environments (id, project_id, name, max_role, priority, backup_namespace)
 VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text)
-RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace
+RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage
 `
 
 type CreateEnvironmentParams struct {
@@ -69,6 +69,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		&i.BackupStrategy,
 		&i.PreviousNames,
 		&i.BackupNamespace,
+		&i.Lineage,
 	)
 	return i, err
 }
@@ -86,7 +87,7 @@ func (q *Queries) DeleteEnvironmentByID(ctx context.Context, id uuid.UUID) (int6
 }
 
 const getEnvironmentByID = `-- name: GetEnvironmentByID :one
-SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace FROM environments WHERE id = $1
+SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage FROM environments WHERE id = $1
 `
 
 func (q *Queries) GetEnvironmentByID(ctx context.Context, id uuid.UUID) (Environment, error) {
@@ -107,12 +108,13 @@ func (q *Queries) GetEnvironmentByID(ctx context.Context, id uuid.UUID) (Environ
 		&i.BackupStrategy,
 		&i.PreviousNames,
 		&i.BackupNamespace,
+		&i.Lineage,
 	)
 	return i, err
 }
 
 const getEnvironmentNameOwner = `-- name: GetEnvironmentNameOwner :one
-SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace FROM environments
+SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage FROM environments
 WHERE project_id = $1 AND (name = $2 OR $2 = ANY(previous_names))
 `
 
@@ -139,6 +141,7 @@ func (q *Queries) GetEnvironmentNameOwner(ctx context.Context, arg GetEnvironmen
 		&i.BackupStrategy,
 		&i.PreviousNames,
 		&i.BackupNamespace,
+		&i.Lineage,
 	)
 	return i, err
 }
@@ -193,7 +196,7 @@ func (q *Queries) ListActiveEnvironmentRevisions(ctx context.Context) ([]ListAct
 }
 
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace FROM environments WHERE project_id = $1 ORDER BY name
+SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage FROM environments WHERE project_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]Environment, error) {
@@ -220,6 +223,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]
 			&i.BackupStrategy,
 			&i.PreviousNames,
 			&i.BackupNamespace,
+			&i.Lineage,
 		); err != nil {
 			return nil, err
 		}
@@ -232,7 +236,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]
 }
 
 const listEnvironmentsForProjects = `-- name: ListEnvironmentsForProjects :many
-SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace FROM environments WHERE project_id = ANY($1::uuid[]) ORDER BY project_id, name
+SELECT id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage FROM environments WHERE project_id = ANY($1::uuid[]) ORDER BY project_id, name
 `
 
 // Environments of several projects at once, for the per-user access grant.
@@ -260,6 +264,7 @@ func (q *Queries) ListEnvironmentsForProjects(ctx context.Context, projectIds []
 			&i.BackupStrategy,
 			&i.PreviousNames,
 			&i.BackupNamespace,
+			&i.Lineage,
 		); err != nil {
 			return nil, err
 		}
@@ -376,7 +381,7 @@ SET previous_names = array_remove(array_append(previous_names, name), $2),
     backup_namespace = CASE WHEN backup_namespace = '' THEN name ELSE backup_namespace END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace
+RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage
 `
 
 type RenameEnvironmentParams struct {
@@ -402,6 +407,7 @@ func (q *Queries) RenameEnvironment(ctx context.Context, arg RenameEnvironmentPa
 		&i.BackupStrategy,
 		&i.PreviousNames,
 		&i.BackupNamespace,
+		&i.Lineage,
 	)
 	return i, err
 }
@@ -426,9 +432,9 @@ const updateEnvironmentSettings = `-- name: UpdateEnvironmentSettings :one
 UPDATE environments
 SET max_role = $2, deploy_policy = $3, promote_from = $4, priority = $5,
     backup_schedule = $6, backup_retention_seconds = $7, backup_strategy = $8,
-    updated_at = now()
+    lineage = $9, updated_at = now()
 WHERE id = $1
-RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace
+RETURNING id, project_id, name, created_at, updated_at, max_role, deploy_policy, promote_from, priority, backup_schedule, backup_retention_seconds, backup_strategy, previous_names, backup_namespace, lineage
 `
 
 type UpdateEnvironmentSettingsParams struct {
@@ -440,6 +446,7 @@ type UpdateEnvironmentSettingsParams struct {
 	BackupSchedule         string
 	BackupRetentionSeconds int64
 	BackupStrategy         string
+	Lineage                string
 }
 
 func (q *Queries) UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvironmentSettingsParams) (Environment, error) {
@@ -452,6 +459,7 @@ func (q *Queries) UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvir
 		arg.BackupSchedule,
 		arg.BackupRetentionSeconds,
 		arg.BackupStrategy,
+		arg.Lineage,
 	)
 	var i Environment
 	err := row.Scan(
@@ -469,6 +477,7 @@ func (q *Queries) UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvir
 		&i.BackupStrategy,
 		&i.PreviousNames,
 		&i.BackupNamespace,
+		&i.Lineage,
 	)
 	return i, err
 }

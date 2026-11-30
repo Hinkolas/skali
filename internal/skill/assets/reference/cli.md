@@ -161,7 +161,7 @@ each link opens only that command's reference. Global flags are above.
 - [`skali env list`](cli/env/list.md): List the project's environments with your access and their settings
 - [`skali env remove`](cli/env/remove.md): Remove an environment with its workloads, volumes, values, revisions, and history
 - [`skali env rename`](cli/env/rename.md): Rename an environment without changing its data or identity
-- [`skali env set`](cli/env/set.md): Change an environment's ceiling, deploy policy, or priority
+- [`skali env set`](cli/env/set.md): Change an environment's ceiling, deploy policy, lineage check, or priority
 - [`skali env stop`](cli/env/stop.md): Stop an environment's workloads but keep its data
 - [`skali exec`](cli/exec.md): Run a command in a running app container
 - [`skali help`](cli/help.md): Help about any command
