@@ -51,16 +51,22 @@ extension ServiceStorage.Kind {
 
 // MARK: Usage
 
-/// The usage cards side by side, two to a screen; the rest swipe in from
-/// the trailing edge, where a sliver of the next one shows.
+/// The usage cards side by side: two to a phone screen, more as the
+/// screen widens, the rest swiping in from the trailing edge, where a
+/// sliver of the next one shows. Wide enough, all of them fill the row.
 struct UsageCarousel: View {
     let stats: [UsageStat]
     /// Opens the usage history when a card is tapped.
     var link: ApplicationUsageLink?
 
     private let spacing: CGFloat = 12
-    /// How much of the third card shows.
+    /// How much of the next card shows, gap included, while there are
+    /// more to scroll to.
     private let peek: CGFloat = 28
+    /// The widest a card gets while there are more cards than fit. A phone
+    /// shows two and the start of a third; a wider screen shows more
+    /// rather than stretching two across it.
+    private let maxCardWidth: CGFloat = 280
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -68,7 +74,7 @@ struct UsageCarousel: View {
                 ForEach(stats) { stat in
                     card(stat)
                         .containerRelativeFrame(.horizontal) { length, _ in
-                            (length - spacing - peek) / 2
+                            Self.cardWidth(in: length, cards: stats.count, spacing: spacing, peek: peek, max: maxCardWidth)
                         }
                 }
             }
@@ -76,9 +82,26 @@ struct UsageCarousel: View {
         }
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        // Every card in view: nothing to scroll, so nothing to bounce.
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // The cards run out to the screen edge instead of stopping at the
         // list's margin.
         .scrollClipDisabled()
+    }
+
+    /// The width of each card in a row `length` wide: the fewest cards in
+    /// view (at least two) that keeps each within `max`, with a peek of
+    /// the next. Once every card is in view they share the whole row, past
+    /// `max` if need be, so the row never ends short of the screen.
+    static func cardWidth(in length: CGFloat, cards: Int, spacing: CGFloat, peek: CGFloat, max: CGFloat) -> CGFloat {
+        let all = Swift.max(cards, 1)
+        func width(showing count: Int) -> CGFloat {
+            // The peek takes in the gap before the card it shows.
+            (length - spacing * CGFloat(count - 1) - (count < all ? peek : 0)) / CGFloat(count)
+        }
+        var count = Swift.min(2, all)
+        while count < all, width(showing: count) > max { count += 1 }
+        return Swift.max(width(showing: count), 0)
     }
 
     @ViewBuilder private func card(_ stat: UsageStat) -> some View {
@@ -202,6 +225,41 @@ struct StorageCard: View {
                      : formatBytes(rollup.total)]
         parts += rollup.byKind.map { "\($0.kind.label) \(formatBytes($0.bytes))" }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// `StorageCard`'s outline while the environment's storage is on its
+/// way: the same lines, sizes held by placeholders, an empty bar.
+struct StoragePlaceholderCard: View {
+    let kinds: [ServiceStorage.Kind]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(verbatim: "0.0 GiB")
+                    .font(.title2.weight(.bold))
+                Text(verbatim: "of 00 GiB")
+            }
+            .redacted(reason: .placeholder)
+            Capsule()
+                .fill(.fill.tertiary)
+                .frame(height: 8)
+            FlowLayout(horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(kinds, id: \.self) { kind in
+                    HStack(spacing: 5) {
+                        Circle().fill(kind.tint).frame(width: 7, height: 7)
+                        Text(kind.label)
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: "000 MiB")
+                            .redacted(reason: .placeholder)
+                    }
+                    .font(.caption.monospaced())
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading storage")
     }
 }
 
@@ -405,6 +463,31 @@ struct ProjectServiceRow: View {
     }
 }
 
+/// A service's place in the list before the project's definition arrives:
+/// its kind's tile, with placeholders for the name and the line under it.
+struct ServicePlaceholderRow: View {
+    let kind: ServiceKind
+
+    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 36
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ResourceTile(systemImage: kind.systemImage, tint: kind.tint, size: tile)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "service-name")
+                    .font(.headline)
+                Text(verbatim: "\(kind.label.lowercased()) · build")
+                    .font(.caption.monospaced())
+            }
+            .redacted(reason: .placeholder)
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading \(kind.label.lowercased())")
+    }
+}
+
 /// "● Healthy" in its color; "Not deployed" when the environment does
 /// not run the service.
 struct ServiceStateLabel: View {
@@ -454,23 +537,31 @@ struct EnvironmentPicker: View {
                     }
                 }
             } label: {
-                label(chevron: true)
+                EnvironmentPickerLabel(name: selected.name, tint: health?.tint, chevron: true)
             }
             .accessibilityLabel("Environment")
             .accessibilityValue(selected.name)
         } else {
-            label(chevron: false)
+            EnvironmentPickerLabel(name: selected.name, tint: health?.tint, chevron: false)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Environment \(selected.name)")
         }
     }
+}
 
-    private func label(chevron: Bool) -> some View {
+/// The picker's capsule: the health dot, the name, and the chevron when
+/// there are others to pick.
+struct EnvironmentPickerLabel: View {
+    let name: String
+    let tint: Color?
+    let chevron: Bool
+
+    var body: some View {
         HStack(spacing: 7) {
             Circle()
-                .fill(health?.tint ?? .secondary)
+                .fill(tint ?? .secondary)
                 .frame(width: 8, height: 8)
-            Text(selected.name)
+            Text(name)
                 .font(.subheadline.monospaced().weight(.medium))
                 .foregroundStyle(.primary)
             if chevron {
@@ -483,7 +574,6 @@ struct EnvironmentPicker: View {
         .padding(.vertical, 9)
         .glassEffect(chevron ? .regular.interactive() : .regular, in: .capsule)
     }
-
 }
 
 extension ProjectEnvironment {

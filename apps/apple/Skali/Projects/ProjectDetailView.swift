@@ -14,6 +14,10 @@ enum ProjectRoute: Hashable {
 /// and settings. The environment is picked in the navigation bar.
 struct ProjectDetailView: View {
     let project: Project
+    /// Whether opening the project moves it to the front of the recent
+    /// projects. The sidebar's own recent entries leave the order alone,
+    /// so moving between them does not reshuffle the list under the finger.
+    var countsAsVisit = true
 
     @Environment(AppModel.self) private var app
     @Environment(ClusterSession.self) private var session
@@ -21,6 +25,7 @@ struct ProjectDetailView: View {
     var body: some View {
         ProjectOverviewScreen(model: app.projectModel(for: project, in: session))
             .id(project.id)
+            .onAppear { if countsAsVisit { session.noteOpened(project) } }
     }
 }
 
@@ -37,18 +42,33 @@ private struct ProjectOverviewScreen: View {
     @State private var failure: ActionFailure?
 
     var body: some View {
-        EnvironmentGate(model: model) { overview($0) }
+        // Until the environments arrive, the overview's outline: what the
+        // project listing already tells (the services by kind) and
+        // placeholders where the rest will be. It is the same list the
+        // overview fills in as the reads arrive, not one swapped for
+        // another, so nothing on screen moves but what arrives.
+        Group {
+            if showsOverview {
+                overview(model.environment)
+            } else {
+                EnvironmentGate(model: model) { overview($0) }
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: model.environments == nil)
             .projectPage(
                 model, title: model.project.label, subtitle: model.summary, dot: model.health?.tint, followsStatus: true)
             .toolbar { toolbar }
             .navigationDestination(for: ProjectRoute.self) { route in
-                switch route {
-                case .deployments: DeploymentsView(model: model)
-                case .backups: ProjectBackupsView(model: model)
-                case .run(let id): RunDetailView(runID: id, model: model)
-                case .service(let kind, let key): ServicePage(kind: kind, key: key, model: model)
-                default: ProjectRoutePlaceholder(route: route)
+                Group {
+                    switch route {
+                    case .deployments: DeploymentsView(model: model)
+                    case .backups: ProjectBackupsView(model: model)
+                    case .run(let id): RunDetailView(runID: id, model: model)
+                    case .service(let kind, let key): ServicePage(kind: kind, key: key, model: model)
+                    default: ProjectRoutePlaceholder(route: route)
+                    }
                 }
+                .animatesResize()
             }
             .sheet(isPresented: $showingStorage) {
                 if let environment = model.environment {
@@ -57,7 +77,7 @@ private struct ProjectOverviewScreen: View {
                             rollup: StorageRollup(storage: model.storage ?? [], environmentID: environment.id),
                             environment: environment.name)
                     }
-                    .presentationDetents([.medium, .large])
+                    .glanceDetents()
                 }
             }
             .sheet(item: $deploying) { kind in
@@ -75,7 +95,7 @@ private struct ProjectOverviewScreen: View {
                     DeleteEnvironmentSheet(environment: environment, model: model)
                 }
             }
-            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model) }
+            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model).animatesResize() }
             .alert(failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
                 Button("OK") {}
             } message: {
@@ -86,25 +106,56 @@ private struct ProjectOverviewScreen: View {
 
     // MARK: Overview
 
-    private func overview(_ environment: ProjectEnvironment) -> some View {
+    /// Whether the overview (or its outline) is on screen, rather than
+    /// what `EnvironmentGate` says instead: the project going away, an
+    /// environment that cannot be read, none at all, a failed read.
+    private var showsOverview: Bool {
+        guard model.ended == nil, model.project.deletingAt == nil else { return false }
+        guard model.environments != nil else { return model.loadError == nil }
+        return model.environmentIsReadable
+    }
+
+    /// The overview of `environment`, or its outline while the project's
+    /// environments are still on their way.
+    private func overview(_ environment: ProjectEnvironment?) -> some View {
         List {
-            if let restore = model.status?.incompleteRestore {
+            if let environment, let restore = model.status?.incompleteRestore {
                 RestoreHoldSection(restore: restore, environment: environment) { accepting = restore }
             }
-            if model.definition?.applications?.isEmpty == false {
+            if hasApplications {
                 Section {
                     UsageCarousel(stats: usageStats)
                         .redacted(reason: model.metrics == nil ? .placeholder : [])
+                        .animation(.easeOut(duration: 0.3), value: model.metrics == nil)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 } header: {
                     Text("Last 24 Hours")
                 }
             }
-            storageSection(environment)
+            if let environment {
+                storageSection(environment)
+            } else if !placeholderStorageKinds.isEmpty {
+                Section("Storage") {
+                    HStack(spacing: 12) {
+                        StoragePlaceholderCard(kinds: placeholderStorageKinds)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
             servicesSection
             pagesSection(environment)
         }
+    }
+
+    /// Whether the project runs applications, which have usage to show:
+    /// from the definition, from the listing until it arrives.
+    private var hasApplications: Bool {
+        if let definition = model.definition { return definition.applications?.isEmpty == false }
+        guard model.environments == nil else { return false }
+        return (model.project.summary?.serviceCounts.applications ?? 0) > 0
     }
 
     private var usageStats: [UsageStat] {
@@ -132,6 +183,18 @@ private struct ProjectOverviewScreen: View {
         }
     }
 
+    /// The kinds of storage the listing's services will most likely
+    /// use, for the card the outline holds its place with: databases and
+    /// buckets always count, running applications their temporary space.
+    private var placeholderStorageKinds: [ServiceStorage.Kind] {
+        guard let counts = model.project.summary?.serviceCounts else { return [] }
+        var kinds: [ServiceStorage.Kind] = []
+        if counts.databases > 0 { kinds.append(.database) }
+        if counts.buckets > 0 { kinds.append(.bucket) }
+        if counts.applications > 0 { kinds.append(.temporary) }
+        return kinds
+    }
+
     @ViewBuilder private var servicesSection: some View {
         Section("Services") {
             if let definition = model.definition, definition.serviceCount > 0 {
@@ -140,6 +203,10 @@ private struct ProjectOverviewScreen: View {
                         ProjectServiceRow(item: item)
                     }
                 }
+            } else if model.environments == nil {
+                ForEach(Array(placeholderKinds.enumerated()), id: \.offset) { _, kind in
+                    ServicePlaceholderRow(kind: kind)
+                }
             } else {
                 Text("No services yet. Define them in skali.yaml and run skali deploy.")
                     .foregroundStyle(.secondary)
@@ -147,7 +214,15 @@ private struct ProjectOverviewScreen: View {
         }
     }
 
-    private func pagesSection(_ environment: ProjectEnvironment) -> some View {
+    /// A kind per service the listing counts, in the definition's order,
+    /// for the rows the outline holds their places with.
+    private var placeholderKinds: [ServiceKind] {
+        guard let counts = model.project.summary?.serviceCounts else { return [.application] }
+        let kinds = ServiceKind.allCases.flatMap { kind in Array(repeating: kind, count: counts.count(of: kind)) }
+        return Array(kinds.prefix(12))
+    }
+
+    private func pagesSection(_ environment: ProjectEnvironment?) -> some View {
         Section {
             NavigationLink(value: ProjectRoute.deployments) {
                 LabeledContent {
@@ -160,7 +235,7 @@ private struct ProjectOverviewScreen: View {
             }
             NavigationLink(value: ProjectRoute.backups) {
                 LabeledContent {
-                    backupsValue(environment)
+                    if let environment { backupsValue(environment) }
                 } label: {
                     Label { Text("Backups") } icon: { SettingsIcon(systemImage: "archivebox", tint: .orange) }
                 }
@@ -219,6 +294,7 @@ private struct ProjectOverviewScreen: View {
                         .disabled(!canRestart)
                 }
                 Section {
+                    ProjectPinButton(project: model.project)
                     Button("Open in Studio", systemImage: "safari") { openURL(model.studioURL()) }
                 }
                 if let environment = model.environment {

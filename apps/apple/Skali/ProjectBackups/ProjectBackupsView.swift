@@ -29,7 +29,7 @@ struct ProjectBackupsView: View {
         }
         .projectSubpage(model, title: "Backups", also: { await model.loadSnapshots() })
         .toolbar { toolbar }
-        .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model) }
+        .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model).animatesResize() }
         .sheet(item: $shownSnapshot) { SnapshotSheet(snapshot: $0, model: model) }
         .sheet(isPresented: $showingSchedule) {
             if let environment = model.environment {

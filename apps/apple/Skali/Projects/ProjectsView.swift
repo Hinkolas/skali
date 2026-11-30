@@ -14,7 +14,7 @@ struct ProjectsView: View {
             .navigationTitle("Projects")
             .largeSubtitle(subtitle)
             .toolbar { optionsMenu }
-            .navigationDestination(for: Project.self) { ProjectDetailView(project: $0) }
+            .navigationDestination(for: Project.self) { ProjectDetailView(project: $0).animatesResize() }
             .task {
                 await session.loadProjects()
                 openInitialProject()
@@ -25,11 +25,25 @@ struct ProjectsView: View {
     @ViewBuilder private var content: some View {
         if let projects = session.projects {
             let visible = visibleProjects(projects)
-            List(visible) { project in
-                NavigationLink(value: project) {
-                    ProjectRow(project: project)
+            let pinned = visible.filter(session.isPinned)
+            List {
+                // Pinned projects lead under their own heading, as in Notes,
+                // and leave the rest of the list.
+                if pinned.isEmpty {
+                    ForEach(visible) { ProjectLink(project: $0) }
+                } else {
+                    Section("Pinned") {
+                        ForEach(pinned) { ProjectLink(project: $0) }
+                    }
+                    let others = visible.filter { !session.isPinned($0) }
+                    if !others.isEmpty {
+                        Section("Projects") {
+                            ForEach(others) { ProjectLink(project: $0) }
+                        }
+                    }
                 }
             }
+            .projectRowsFollowWidth()
             .overlay {
                 if visible.isEmpty { emptyState(hasAny: !projects.isEmpty) }
             }

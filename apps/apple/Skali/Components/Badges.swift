@@ -36,6 +36,9 @@ struct ServiceKindBadge: View {
 struct TagChip: View {
     let text: String
     var tint: Color?
+    /// Gives way with an ellipsis when its row runs short, instead of
+    /// keeping its full width.
+    var truncates = false
 
     var body: some View {
         Text(text)
@@ -46,7 +49,7 @@ struct TagChip: View {
             .padding(.vertical, 2)
             .background(tint.map { AnyShapeStyle($0.opacity(0.15)) } ?? AnyShapeStyle(.fill.tertiary),
                         in: .rect(cornerRadius: 5))
-            .fixedSize()
+            .fixedSize(horizontal: !truncates, vertical: true)
     }
 }
 

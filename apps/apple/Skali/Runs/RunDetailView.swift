@@ -32,14 +32,18 @@ struct RunDetailView: View {
             .largeSubtitle(subtitle, dot: tree.map { RunStatusStyle.tint(status($0.run)) }, monospaced: true)
             .toolbar { menu }
             .navigationDestination(for: RunStep.self) { step in
-                if step.isBuild {
-                    BuildInsightsView(step: tree?.step(id: step.id) ?? step, runID: runID, api: model.api)
-                } else {
-                    StepLogView(step: step, api: model.api)
+                Group {
+                    if step.isBuild {
+                        BuildInsightsView(step: tree?.step(id: step.id) ?? step, runID: runID, api: model.api)
+                    } else {
+                        StepLogView(step: step, api: model.api)
+                    }
                 }
+                .animatesResize()
             }
             .navigationDestination(for: ServiceProgressLink.self) { link in
                 ServiceStepsView(progress: tree?.serviceProgress?.first { $0.id == link.id })
+                    .animatesResize()
             }
             .task(id: runID) { await follow() }
             .alert("Could Not Cancel", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {

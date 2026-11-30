@@ -45,18 +45,43 @@ private struct ProjectChromeModifier: ViewModifier {
     let followsStatus: Bool
     let also: (() async -> Void)?
 
+    /// Whether the push that brought the page in has finished: the picker
+    /// joins the bar only then. On iOS 27.1, a page whose list is on
+    /// screen as it is pushed from a scrolled list, with a large title,
+    /// never finishes the push once a principal item is in its bar during
+    /// it: the bar and the list lay each other out for good and the app
+    /// hangs. Added after the push, the item is fine.
+    @State private var appeared = false
+
     func body(content: Content) -> some View {
         content
+            .onPushSettled { appeared = true }
             .toolbar {
-                if let environments = model.environments, let environment = model.environment {
+                // Nothing in the middle until the push is over; see `appeared`.
+                if appeared, let environments = model.environments, let environment = model.environment {
                     ToolbarItem(placement: .principal) {
                         EnvironmentPicker(environments: environments, selected: environment, health: model.health) {
                             model.environmentName = $0.name
                         }
                     }
+                } else if appeared, model.environments == nil, let expected = model.expectedEnvironment {
+                    // Holds the picker's place while the environments are
+                    // read, so the bar keeps its shape when they arrive.
+                    ToolbarItem(placement: .principal) {
+                        EnvironmentPickerLabel(
+                            name: expected.name, tint: expected.health?.tint,
+                            chevron: (model.project.summary?.environments.count ?? 0) > 1)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Environment \(expected.name)")
+                    }
                 }
             }
+            // Three at once: the page's read, its change stream (whose
+            // first `ready` finds that read under way or fresh), and the
+            // names runs show.
+            .task { await model.open(also: also) }
             .task { await model.followChanges(also: also) }
+            .task { await model.loadDirectory() }
             .task(id: model.environment?.id) {
                 guard model.environmentIsReadable, let id = model.environment?.id else { return }
                 async let usage: Void = model.loadEnvironmentIfStale()

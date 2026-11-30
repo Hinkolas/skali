@@ -353,7 +353,7 @@ private struct StatefulServiceMenu: ViewModifier {
                     }
                 }
             }
-            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model) }
+            .navigationDestination(item: $startedRun) { RunDetailView(runID: $0, model: model).animatesResize() }
             .alert("Could Not Back Up", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
                 Button("OK") {}
             } message: {

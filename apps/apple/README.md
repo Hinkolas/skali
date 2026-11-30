@@ -64,8 +64,17 @@ Launch arguments (Edit Scheme > Run > Arguments):
 - `-SkaliDemoObjectStorage full` starts the demo cluster's object store out
   of room for buckets (8 GB volumes on small disks, as in issue #289); the
   default is a roomy store at the 256 MB default.
+- `-SkaliDemoLatency 300` makes the demo cluster's reads take that many
+  milliseconds, as a cluster across a network would, to see how pages
+  load.
 - `-SkaliTab settings` (Debug builds only) opens on the given tab: `projects`,
   `settings` or `search`.
+- `-SkaliPinned nordlicht-api,birefnet-proxy` (Debug builds only) pins
+  those projects once the list has loaded: the Pinned section on top of the
+  list, and the sidebar's quick links on iPad.
+  `-SkaliRecent almatar-web,eplan-b1` marks projects as opened lately,
+  the first the latest: the sidebar's Recent section on iPad, and the top
+  of Search before anything is typed.
 - `-SkaliProject birefnet-proxy` (Debug builds only) opens the project with
   that name once the list has loaded; `-SkaliProjectRoute deployments` (or
   `backups`, or a service as `application:<key>`, `database:<key>` or

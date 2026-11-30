@@ -67,7 +67,7 @@ struct DatabasePoolView: View {
         .sheet(isPresented: $showingDatabases) {
             if let detail {
                 NavigationStack { PoolDatabasesView(detail: detail) }
-                    .presentationDetents([.medium, .large])
+                    .glanceDetents()
                     .presentationDragIndicator(.visible)
             }
         }

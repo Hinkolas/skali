@@ -72,7 +72,8 @@ final class AppModel {
         session = ClusterSession(
             account: account, api: api(for: account),
             reauthenticate: { [weak self] in try await self?.reauthenticate(account) },
-            onUnauthorized: { [weak self] in self?.forget(account) })
+            onUnauthorized: { [weak self] in self?.forget(account) },
+            pinDefaults: isDemo ? nil : .standard)
         persist()
     }
 
@@ -84,6 +85,8 @@ final class AppModel {
 
     private func forget(_ account: ClusterAccount) {
         try? keychain.removeToken(for: account.id.uuidString)
+        UserDefaults.standard.removeObject(forKey: ClusterSession.pinKey(for: account.id))
+        UserDefaults.standard.removeObject(forKey: ClusterSession.recentKey(for: account.id))
         accounts.removeAll { $0.id == account.id }
         if session?.account.id == account.id {
             session = nil
@@ -110,11 +113,16 @@ final class AppModel {
             .flatMap(DemoBackups.Scenario.init(rawValue:)) ?? .configured
         let objectStorage = UserDefaults.standard.string(forKey: "SkaliDemoObjectStorage")
             .flatMap(DemoObjectStorage.Scenario.init(rawValue:)) ?? .roomy
+        let latency = Duration.milliseconds(UserDefaults.standard.integer(forKey: "SkaliDemoLatency"))
         if arguments.contains("-SkaliDemoMember") {
-            return DemoCluster(member: true, update: update, backups: backups, objectStorage: objectStorage)
+            var demo = DemoCluster(member: true, update: update, backups: backups, objectStorage: objectStorage)
+            demo.latency = latency
+            return demo
         }
         if arguments.contains("-SkaliDemo") {
-            return DemoCluster(update: update, backups: backups, objectStorage: objectStorage)
+            var demo = DemoCluster(update: update, backups: backups, objectStorage: objectStorage)
+            demo.latency = latency
+            return demo
         }
         return nil
     }

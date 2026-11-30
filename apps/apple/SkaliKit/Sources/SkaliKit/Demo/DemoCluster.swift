@@ -12,6 +12,9 @@ public struct DemoCluster: ClusterAPI {
     let objectStorage: DemoObjectStorage
     /// Schedules, snapshots and runs the demo changed or started.
     let activity = DemoActivity()
+    /// How long the reads a page opens with take, as a cluster across a
+    /// network would; none by default.
+    public var latency: Duration = .zero
 
     /// `update` picks where the cluster's update stands at launch; an
     /// update the demo runs advances with the clock.
@@ -27,6 +30,12 @@ public struct DemoCluster: ClusterAPI {
     }
 
     public static let address = ClusterAddress(userInput: "skali.example.com")!
+
+    /// Waits out `latency`.
+    func network() async {
+        guard latency > .zero else { return }
+        try? await Task.sleep(for: latency)
+    }
 
     public static let user = User(
         id: "00000000-0000-0000-0000-000000000001", email: "ada@example.com",
@@ -63,7 +72,8 @@ public struct DemoCluster: ClusterAPI {
     }
 
     public func projects() async throws -> [Project] {
-        DemoProjects.fixtures.map { DemoProjects.project($0, environments: environments($0)) }
+        await network()
+        return DemoProjects.fixtures.map { DemoProjects.project($0, environments: environments($0)) }
     }
 
     public func nodes() async throws -> [ClusterNode] {
