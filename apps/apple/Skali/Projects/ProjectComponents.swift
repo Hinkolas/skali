@@ -228,6 +228,41 @@ struct StorageCard: View {
     }
 }
 
+/// `StorageCard`'s outline while the environment's storage is on its
+/// way: the same lines, sizes held by placeholders, an empty bar.
+struct StoragePlaceholderCard: View {
+    let kinds: [ServiceStorage.Kind]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(verbatim: "0.0 GiB")
+                    .font(.title2.weight(.bold))
+                Text(verbatim: "of 00 GiB")
+            }
+            .redacted(reason: .placeholder)
+            Capsule()
+                .fill(.fill.tertiary)
+                .frame(height: 8)
+            FlowLayout(horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(kinds, id: \.self) { kind in
+                    HStack(spacing: 5) {
+                        Circle().fill(kind.tint).frame(width: 7, height: 7)
+                        Text(kind.label)
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: "000 MiB")
+                            .redacted(reason: .placeholder)
+                    }
+                    .font(.caption.monospaced())
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading storage")
+    }
+}
+
 /// Shares of one total side by side. A share too small to see still
 /// gets a sliver, so every kind in the legend shows in the bar.
 struct StackedBar: View {

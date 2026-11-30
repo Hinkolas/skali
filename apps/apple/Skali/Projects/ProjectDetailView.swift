@@ -135,6 +135,15 @@ private struct ProjectOverviewScreen: View {
             }
             if let environment {
                 storageSection(environment)
+            } else if !placeholderStorageKinds.isEmpty {
+                Section("Storage") {
+                    HStack(spacing: 12) {
+                        StoragePlaceholderCard(kinds: placeholderStorageKinds)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
             }
             servicesSection
             pagesSection(environment)
@@ -172,6 +181,18 @@ private struct ProjectOverviewScreen: View {
                 .accessibilityHint("Shows the storage of every service")
             }
         }
+    }
+
+    /// The kinds of storage the listing's services will most likely
+    /// use, for the card the outline holds its place with: databases and
+    /// buckets always count, running applications their temporary space.
+    private var placeholderStorageKinds: [ServiceStorage.Kind] {
+        guard let counts = model.project.summary?.serviceCounts else { return [] }
+        var kinds: [ServiceStorage.Kind] = []
+        if counts.databases > 0 { kinds.append(.database) }
+        if counts.buckets > 0 { kinds.append(.bucket) }
+        if counts.applications > 0 { kinds.append(.temporary) }
+        return kinds
     }
 
     @ViewBuilder private var servicesSection: some View {

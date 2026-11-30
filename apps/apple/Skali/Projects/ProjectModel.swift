@@ -158,6 +158,9 @@ final class ProjectModel {
             async let environments = api.environments(projectID: id)
             async let draft = api.projectDraft(projectID: id)
             let (environmentsValue, draftValue) = try await (environments, draft)
+            // Storage lands with the environments, so the outline's
+            // storage card fills in place instead of leaving and coming back.
+            if let storage = await storage { self.storage = storage }
             self.environments = environmentsValue
             definition = draftValue?.definition
             loadError = nil
@@ -165,8 +168,8 @@ final class ProjectModel {
         } catch {
             if session.handleUnauthorized(error) { return }
             if environments == nil { loadError = error.localizedDescription }
+            if let storage = await storage { self.storage = storage }
         }
-        if let storage = await storage { self.storage = storage }
     }
 
     /// The environment the page will show, from the project listing,
