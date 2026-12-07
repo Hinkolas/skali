@@ -75,7 +75,7 @@ func RetryFailedCertificate(ctx context.Context, client dynamic.Interface, meta 
 			return nil
 		}
 		conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
-		condition := map[string]any{"type": "Issuing", "status": "True", "reason": "ManuallyTriggered", "message": "Certificate re-issuance triggered by skali redeploy", "lastTransitionTime": now.Format(time.RFC3339), "observedGeneration": obj.GetGeneration()}
+		condition := map[string]any{"type": "Issuing", "status": "True", "reason": "ManuallyTriggered", "message": "Certificate re-issuance triggered by skali (a redeploy or cluster repair)", "lastTransitionTime": now.Format(time.RFC3339), "observedGeneration": obj.GetGeneration()}
 		found := false
 		for i, raw := range conditions {
 			if c, ok := raw.(map[string]any); ok && c["type"] == "Issuing" {

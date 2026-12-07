@@ -494,6 +494,15 @@ func printInitReady(out *os.File, result *installer.InitResult) {
 	fmt.Fprintf(out, "  %-32s Studio\n", result.StudioURL)
 	fmt.Fprintf(out, "  %-32s api\n", result.APIURL)
 	fmt.Fprintf(out, "  %-32s managed registry\n", result.RegistryURL)
+	if len(result.Unresolved) > 0 {
+		fmt.Fprintln(out)
+		style := clirender.StyleFor(out)
+		for _, domain := range result.Unresolved {
+			fmt.Fprintf(out, "%s\n", style.Yellow("warning: "+domain+" does not resolve yet. Create a DNS record "+
+				"for it that points at this installation: its certificate is issued only once it resolves"))
+		}
+		fmt.Fprintln(out, style.Dim("skali cluster diagnose shows each certificate's state."))
+	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Install logs:", result.LogPath)
 }

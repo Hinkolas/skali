@@ -248,14 +248,14 @@ func Diagnose(ctx context.Context, runner host.Runner, opts DiagnoseOptions) (*D
 			expectBundle = published.Versions.Bundle != ""
 		}
 	}
-	diagnoseKubernetes(ctx, client, diagnosis, suggest, expectBundle)
+	diagnoseKubernetes(ctx, runner, client, diagnosis, suggest, expectBundle)
 	return diagnosis, nil
 }
 
 // diagnoseKubernetes appends the cluster-level checks: node readiness, the
-// bootstrap database, the registry and skalid deployments, and warn-only
-// volume and certificate checks.
-func diagnoseKubernetes(ctx context.Context, client *kube.Client, diagnosis *Diagnosis,
+// bootstrap database, the registry and skalid deployments, warn-only
+// volume checks, and the platform's own certificates.
+func diagnoseKubernetes(ctx context.Context, runner host.Runner, client *kube.Client, diagnosis *Diagnosis,
 	suggest func(string), expectBundle bool) {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	nodes, err := client.Clientset.CoreV1().Nodes().List(probeCtx, metav1.ListOptions{})
@@ -308,7 +308,7 @@ func diagnoseKubernetes(ctx context.Context, client *kube.Client, diagnosis *Dia
 	diagnoseDeployment(ctx, client, diagnosis, suggest,
 		"skalid", "skalid", "app.kubernetes.io/name=skalid", databaseFailed)
 	diagnoseVolumes(ctx, client, diagnosis)
-	diagnoseCertificates(ctx, client, diagnosis)
+	diagnoseCertificates(ctx, runner, client, diagnosis, suggest)
 }
 
 // diagnoseNodeNetwork covers the failure that looks like nothing else: a
@@ -656,38 +656,6 @@ func diagnoseVolumes(ctx context.Context, client *kube.Client, diagnosis *Diagno
 				Name: "volume", Severity: SeverityWarn,
 				Detail: "claim " + claim.Name + " is pending (unbound volume)",
 			})
-		}
-	}
-}
-
-// diagnoseCertificates warns on certificates that are not ready with a
-// terminal-looking reason; pending ACME issuance stays silent because
-// converge never waits on TLS either.
-func diagnoseCertificates(ctx context.Context, client *kube.Client, diagnosis *Diagnosis) {
-	resource := client.Dynamic.Resource(schema.GroupVersionResource{
-		Group: "cert-manager.io", Version: "v1", Resource: "certificates",
-	}).Namespace(bundle.Namespace)
-	certificates, err := resource.List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return
-	}
-	for _, certificate := range certificates.Items {
-		conditions, _, _ := unstructured.NestedSlice(certificate.Object, "status", "conditions")
-		for _, entry := range conditions {
-			condition, ok := entry.(map[string]any)
-			if !ok {
-				continue
-			}
-			if condition["type"] == "Ready" && condition["status"] == "False" {
-				reason, _ := condition["reason"].(string)
-				if reason == "" || reason == "Pending" || reason == "DoesNotExist" {
-					continue
-				}
-				diagnosis.Checks = append(diagnosis.Checks, Check{
-					Name: "certificate", Severity: SeverityWarn,
-					Detail: certificate.GetName() + " is not ready (" + reason + ")",
-				})
-			}
 		}
 	}
 }
