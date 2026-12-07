@@ -275,6 +275,12 @@ func (a *Applier) wait(ctx context.Context, what string, probe func(context.Cont
 	for {
 		done, err := probe(waitCtx)
 		if err != nil {
+			// The deadline can expire inside the probe's own request, which
+			// then fails with the client's error (a rate limiter's "context
+			// deadline exceeded"); what timed out is the wait.
+			if waitCtx.Err() != nil && ctx.Err() == nil {
+				return fmt.Errorf("bundle: timed out waiting for %s: %w", what, err)
+			}
 			return err
 		}
 		if done {

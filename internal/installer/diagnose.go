@@ -217,6 +217,7 @@ func Diagnose(ctx context.Context, runner host.Runner, opts DiagnoseOptions) (*D
 	}
 
 	diagnoseNodeNetwork(ctx, runner, detected, diagnosis, suggest)
+	diagnoseContainerSignals(ctx, runner, diagnosis, suggest)
 
 	if detected.K3sVersion != "" && detected.K3sVersion != K3sVersion {
 		diagnosis.Checks = append(diagnosis.Checks, Check{

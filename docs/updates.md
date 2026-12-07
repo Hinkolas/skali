@@ -14,7 +14,8 @@ an ordinary Skali update does not unnecessarily restart Kubernetes.
 
 ## v0.1.3 support scope
 
-Managed cluster hosts run Linux (Debian or Ubuntu), with local-path storage
+Managed cluster hosts run Linux (Debian or Ubuntu 24.04 LTS; Ubuntu 26.04 and
+newer are not supported yet, see [limitations](limitations.md)), with local-path storage
 for application volumes and the registry. Longhorn and Skali-managed macOS
 cluster VMs have been removed. The macOS CLI, remote cluster updates, and
 Docker-based `skali dev` remain supported.

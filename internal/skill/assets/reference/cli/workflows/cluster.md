@@ -3,7 +3,9 @@
 Read with `skali skill read cli workflows cluster`.
 [CLI overview and command index](../../cli.md).
 
-Host commands run on the managed Linux node (usually with sudo). The macOS CLI
+Host commands run on the managed Linux node (usually with sudo): Debian or
+Ubuntu 24.04 LTS. Ubuntu 26.04 and newer are not supported yet; `cluster
+install` and `cluster join` refuse them before changing anything. The macOS CLI
 supports remote API operations and Docker-based `skali dev`. Bare `skali cluster`
 opens the maintenance menu. `cluster install` prepares a node, `cluster create` creates a reconciled
 seed/coordinator, and `cluster init` initializes the platform. `--config` reads

@@ -84,8 +84,8 @@
 			class="relative mt-[clamp(40px,6vw,64px)] flex flex-wrap justify-between gap-x-8 gap-y-3 border-t border-border-section pt-6 text-sm text-text-tertiary"
 		>
 			<span>
-				Then run <code class="font-mono text-text-primary">sudo skali cluster</code> on a server and follow
-				the prompts.
+				Then run <code class="font-mono text-text-primary">sudo skali cluster</code> on a Debian or Ubuntu
+				24.04 server and follow the prompts. Ubuntu 26.04 and newer are not supported yet.
 			</span>
 			<span class="flex flex-wrap gap-x-7 gap-y-3">
 				<span class="text-text-faint">
