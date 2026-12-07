@@ -5,7 +5,10 @@ Each one is deliberate for now; the larger directions are in
 [`ROADMAP.md`](../ROADMAP.md) and the concrete work in
 [issues](https://github.com/Hinkolas/skali/issues).
 
-## Ubuntu 26.04 hosts are refused
+## Ubuntu 26.04 and newer are not supported
+
+Skali does not work on Ubuntu 26.04 or newer yet. Cluster hosts run Debian
+or Ubuntu 24.04 LTS.
 
 On Ubuntu 26.04 (kernel 7.0), AppArmor stacks the profile that every
 container runs under, and the containerd inside the k3s that Skali installs

@@ -59,7 +59,7 @@ const (
 // release installs.
 var errContainerSignalsDenied = errors.New("this host's AppArmor stops processes inside a container from signalling each other " +
 	"under the k3s this Skali release installs (its containerd predates the fix for stacked AppArmor labels, containerd#14487), " +
-	"so PostgreSQL and other workloads cannot start; Ubuntu 26.04 hosts are affected. " +
+	"so PostgreSQL and other workloads cannot start. Skali does not support Ubuntu 26.04 or newer yet. " +
 	"Install on Ubuntu 24.04 LTS or Debian, or wait for a Skali release whose k3s includes containerd 2.3.8 or newer")
 
 // stackingRestricted reports whether AppArmor is enabled and restricts
