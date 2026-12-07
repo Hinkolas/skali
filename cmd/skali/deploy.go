@@ -46,7 +46,11 @@ func newDeployCommand() *cobra.Command {
 			"Values come from --env-file, else the env file (or stored values)\n" +
 			"remembered for the environment in .skali/, else a one-time pick among\n" +
 			"the checkout's .env/.env.* files that is remembered from then on;\n" +
-			"--pick-env-file asks again. Without env files the stored values apply.\n\n" +
+			"--pick-env-file asks again. Without env files the stored values apply.\n" +
+			"Env files expand $NAME and ${NAME} in unquoted and double-quoted values\n" +
+			"from keys defined above them, so single-quote secrets that contain a\n" +
+			"dollar sign (or write \\$); the deploy warns when a reference matched\n" +
+			"no key and was dropped.\n\n" +
 			"The deploy records the git commit it builds from and compares the\n" +
 			"checkout with the commit the environment runs, fetching the remotes\n" +
 			"once when that commit is not local. An environment with lineage\n" +

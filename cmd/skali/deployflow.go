@@ -881,6 +881,16 @@ func printRequiredRole(out io.Writer, role string) {
 	fmt.Fprintf(out, "%s     %s\n", style.Dim("requires"), style.Dim(role+" on the environment"))
 }
 
+// printExpansionWarnings flags env file values that lost a $NAME the file
+// does not define: dotenv replaces it with nothing, which silently shortens
+// generated secrets that contain a dollar sign.
+func printExpansionWarnings(out io.Writer, file *values.File) {
+	style := clirender.StyleFor(out)
+	for _, warning := range file.Warnings() {
+		fmt.Fprintf(out, "  %s\n", style.Yellow("warning: "+warning))
+	}
+}
+
 func printOrphanedValues(out io.Writer, orphaned []string) {
 	if len(orphaned) == 0 {
 		return
@@ -1969,6 +1979,7 @@ func runDeployFlow(command *cobra.Command, opts *deployOptions, planOnly bool) (
 			}
 			printHeader(out, style, headerRow{"values", displayPath(project.Root, file.Path),
 				describeValuesSource(selected, project, staging)})
+			printExpansionWarnings(out, file)
 			if len(skipped) > 0 {
 				fmt.Fprintf(out, "  %s\n", style.Yellow("warning: skipped keys not referenced by the manifest: "+
 					strings.Join(skipped, ", ")))
