@@ -659,4 +659,3 @@ func diagnoseVolumes(ctx context.Context, client *kube.Client, diagnosis *Diagno
 		}
 	}
 }
-
