@@ -228,3 +228,26 @@ func TestRouteAliasLines(t *testing.T) {
 		{Service: "web", Key: "public", Domain: "old.example.com", Alias: true, Edge: client.EdgeProbe{State: "unreachable"}},
 	}))
 }
+
+// A certificate the CA refuses under its rate limits says so, with the
+// retry time the CA named, in the route list and the deploy summary.
+func TestRouteRateLimitedCertificate(t *testing.T) {
+	t.Parallel()
+	style := clirender.StyleFor(&bytes.Buffer{})
+	certificate := &client.CertificateStatus{State: "failing", Reason: "Failed",
+		Message: "Failed to create Order: 429 urn:ietf:params:acme:error:rateLimited: too many certificates (5) already issued for this exact set of identifiers in the last 168h0m0s, retry after 2026-12-04 05:24:12 UTC: see https://letsencrypt.org/docs/rate-limits/"}
+	status := &client.EnvironmentStatus{Services: []client.ServiceStatus{
+		{Key: "api", Type: "application", Routes: []client.RouteStatus{
+			{Key: "api", Domain: "app.example.com", Path: "/api", Certificate: certificate},
+		}},
+	}}
+	require.Equal(t, []string{
+		"api/api                   https://app.example.com/api  cert failing · rate-limited by the CA until 2026-12-04 05:24 UTC",
+	}, routeListLines(style, status, edgePorts{}))
+	require.Equal(t, "https://app.example.com/api  cert failing (rate-limited by the CA until 2026-12-04 05:24 UTC)",
+		routeReadyLine(style, status.Services[0].Routes[0], edgePorts{}))
+
+	certificate.Message = "ACME order invalid: DNS points at the wrong IP"
+	require.Equal(t, "https://app.example.com/api  cert failing (Failed)",
+		routeReadyLine(style, status.Services[0].Routes[0], edgePorts{}))
+}

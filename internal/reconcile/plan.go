@@ -261,6 +261,9 @@ type desiredSet struct {
 	// asks for (spec.dnsNames[0]): canonical, variables resolved, and known
 	// before the object is ever observed. The edge probe keys on it.
 	certDomains map[string]string
+	// certificates binds each TLS endpoint to the Certificate serving its
+	// hostname, as rendered.
+	certificates rendering.CertificateBindings
 	// bucketRoutes is each routed bucket's resolved hostname, recorded on
 	// its claim by the same pass that rendered the edge for it.
 	bucketRoutes map[string]BucketRoute

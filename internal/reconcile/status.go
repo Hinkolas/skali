@@ -234,8 +234,9 @@ func (k *Kernel) Status(ctx context.Context, environmentID uuid.UUID) (*Status, 
 		if err != nil {
 			return nil, err
 		}
-		status.Services = k.evaluateServices(environmentID, targetRevision, k.deps.Observed.Snapshot(environmentID),
-			intercepts, variables, colors)
+		snapshot := k.deps.Observed.Snapshot(environmentID)
+		status.Services = k.evaluateServices(environmentID, targetRevision, snapshot,
+			intercepts, variables, colors, bindCertificates(targetRevision.Definition, variables, snapshot))
 	}
 	return status, nil
 }
@@ -304,7 +305,8 @@ func (k *Kernel) SubscribeStatus(environmentID uuid.UUID) (<-chan observe.Invali
 // projections use the dotted form so keys can never collide across
 // collections.
 func (k *Kernel) evaluateServices(environmentID uuid.UUID, rev *revision.Revision, snapshot observe.Snapshot,
-	intercepts map[string]map[string]int32, variables map[string]string, colors map[string]string) []ServiceStatus {
+	intercepts map[string]map[string]int32, variables map[string]string, colors map[string]string,
+	bindings rendering.CertificateBindings) []ServiceStatus {
 	edgeFor := func(certName string) *EdgeStatus { return k.edgeStatus(environmentID, certName) }
 	type entry struct {
 		key         string
@@ -335,9 +337,9 @@ func (k *Kernel) evaluateServices(environmentID uuid.UUID, rev *revision.Revisio
 		status := ServiceStatus{Key: item.key, Type: item.serviceType}
 		if item.withPods {
 			status.Pods = podsFor(snapshot, item.key)
-			status.Routes = routesFor(rev.Definition, snapshot, item.key, variables, edgeFor)
+			status.Routes = routesFor(rev.Definition, snapshot, item.key, variables, bindings, edgeFor)
 		} else if item.serviceType == "bucket" {
-			status.Routes = bucketRoutesFor(rev.Definition, snapshot, item.key, variables, edgeFor)
+			status.Routes = bucketRoutesFor(rev.Definition, snapshot, item.key, variables, bindings, edgeFor)
 		}
 		if _, ok := intercepts[item.key]; ok && item.serviceType == "application" {
 			// Synthesized at the kernel, not in the app module: the module
@@ -370,15 +372,20 @@ func (k *Kernel) evaluateServices(environmentID uuid.UUID, rev *revision.Revisio
 			continue
 		}
 		observed := snapshot.ForService(item.observedKey)
+		var certificateKeys []string
 		switch item.serviceType {
 		case "application":
-			// The edge verdicts ride along the same way: a route domain
-			// that does not reach this edge yet relaxes the certificate
-			// gate in the module instead of parking the rollout.
-			observed = append(observed, k.edgeResources(environmentID, rev.Definition, item.key)...)
+			certificateKeys = applicationCertificateKeys(rev.Definition, item.key)
 		case "bucket":
-			observed = append(observed, k.bucketEdgeResources(environmentID, rev.Definition, item.key)...)
+			certificateKeys = bucketCertificateKeys(rev.Definition, item.key)
 		}
+		// Each endpoint is judged by the Certificate serving its hostname,
+		// which routes on that hostname share. The edge verdicts ride along
+		// the same way: a route domain that does not reach this edge yet
+		// relaxes the certificate gate in the module instead of parking
+		// the rollout.
+		observed = bindObservedCertificates(observed, snapshot, certificateKeys, bindings)
+		observed = append(observed, k.edgeResources(environmentID, certificateKeys, bindings)...)
 		if desiredColor, blueGreen := colors[item.key]; blueGreen && item.serviceType == "application" {
 			// The kernel's intent rides along: the module judges the desired
 			// color's workload and members against the color the live
@@ -460,17 +467,18 @@ func observedObject(snapshot observe.Snapshot, service, kind, name string) bool 
 }
 
 // routesFor joins the application's declared routes with the observed
-// certificates, keyed by the rendered certificate name. The domain prefers
+// certificates, each route with the Certificate bound to its hostname
+// (routes on one hostname share it). The domain prefers
 // the certificate's dnsNames (the value the edge actually serves), then
 // the expression resolved against the revision's pinned variables; only
 // when neither resolves does it fall back to the manifest expression.
 func routesFor(definition compiler.ProjectDefinition, snapshot observe.Snapshot, key string,
-	variables map[string]string, edgeFor func(certName string) *EdgeStatus) []RouteStatus {
+	variables map[string]string, bindings rendering.CertificateBindings, edgeFor func(certName string) *EdgeStatus) []RouteStatus {
 	application, ok := definition.Applications[key]
 	if !ok || len(application.Routes) == 0 {
 		return nil
 	}
-	certificates := certificatesFor(snapshot, key)
+	certificates := observedCertificates(snapshot)
 	routes := make([]RouteStatus, 0, len(application.Routes))
 	for _, routeKey := range utils.SortedKeys(application.Routes) {
 		route := application.Routes[routeKey]
@@ -482,10 +490,10 @@ func routesFor(definition compiler.ProjectDefinition, snapshot observe.Snapshot,
 			Strategy: route.Strategy,
 			Compress: route.Compress != compiler.RouteCompressDisabled,
 		}
-		attachCertificate(&status, rendering.RouteTLSName(definition.Name, key, routeKey), certificates, edgeFor)
+		attachCertificate(&status, bindings.Certificate(rendering.RouteTLSName(definition.Name, key, routeKey)), certificates, edgeFor)
 		for _, expression := range route.Aliases {
 			alias := RouteStatus{Domain: routeDomain(expression, variables), TLS: route.TLS}
-			attachCertificate(&alias, rendering.AliasTLSName(definition.Name, key, routeKey, expression), certificates, edgeFor)
+			attachCertificate(&alias, bindings.Certificate(rendering.AliasTLSName(definition.Name, key, routeKey, expression)), certificates, edgeFor)
 			status.Aliases = append(status.Aliases, RouteAliasStatus{Domain: alias.Domain, Certificate: alias.Certificate, Edge: alias.Edge})
 		}
 		routes = append(routes, status)
@@ -494,10 +502,9 @@ func routesFor(definition compiler.ProjectDefinition, snapshot observe.Snapshot,
 }
 
 // bucketRoutesFor projects a routed bucket's single route the way
-// routesFor projects an application's, keyed by the bucket's certificate
-// name; a bucket without a route has none.
+// routesFor projects an application's; a bucket without a route has none.
 func bucketRoutesFor(definition compiler.ProjectDefinition, snapshot observe.Snapshot, key string,
-	variables map[string]string, edgeFor func(certName string) *EdgeStatus) []RouteStatus {
+	variables map[string]string, bindings rendering.CertificateBindings, edgeFor func(certName string) *EdgeStatus) []RouteStatus {
 	bucket, ok := definition.Buckets[key]
 	if !ok || bucket.Route == nil {
 		return nil
@@ -508,18 +515,19 @@ func bucketRoutesFor(definition compiler.ProjectDefinition, snapshot observe.Sna
 		Path:   "/",
 		TLS:    bucket.Route.TLS,
 	}
-	attachCertificate(&status, rendering.BucketRouteTLSName(definition.Name, key),
-		certificatesFor(snapshot, "buckets."+key), edgeFor)
+	attachCertificate(&status, bindings.Certificate(rendering.BucketRouteTLSName(definition.Name, key)),
+		observedCertificates(snapshot), edgeFor)
 	return []RouteStatus{status}
 }
 
-// certificatesFor indexes the observed certificates of one service key
-// (bare application key, dotted bucket name) by object name.
-func certificatesFor(snapshot observe.Snapshot, serviceKey string) map[string]*module.CertificateStatus {
+// observedCertificates indexes the environment's observed certificates by
+// object name. A Certificate shared by routes on one hostname carries one
+// service's labels, so routes look it up across the environment.
+func observedCertificates(snapshot observe.Snapshot) map[string]*module.CertificateStatus {
 	certificates := map[string]*module.CertificateStatus{}
 	for index := range snapshot.Objects {
 		obj := &snapshot.Objects[index]
-		if obj.Kind == module.KindCertificate && obj.Service == serviceKey && obj.Certificate != nil {
+		if obj.Kind == module.KindCertificate && obj.Certificate != nil {
 			certificates[obj.Name] = obj.Certificate
 		}
 	}

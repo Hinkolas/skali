@@ -13,7 +13,6 @@ import (
 	"github.com/Hinkolas/skali/internal/edge/edgeprobe"
 	"github.com/Hinkolas/skali/internal/journal"
 	"github.com/Hinkolas/skali/internal/kube"
-	rendering "github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/module"
 	"github.com/Hinkolas/skali/internal/observe"
 	"github.com/Hinkolas/skali/internal/revision"
@@ -97,28 +96,18 @@ func (k *Kernel) reconcileTLS(ctx context.Context, a *runAttachment, target stor
 	for _, ref := range refs {
 		key := routeKeyOf(target.EnvironmentID, ref.Name)
 		var cert *module.CertificateStatus
+		// The routes this Certificate serves: one, or every route on a
+		// hostname they share. The first owns the checkpoint.
+		served := desired.certificates.Served(ref.Name)
 		// service names the route's owner in the title; owner is its dotted
 		// name, which the checkpoint records.
 		var service, owner, route string
 		var alias bool
-		for appKey, app := range rev.Definition.Applications {
-			for routeKey, declared := range app.Routes {
-				if rendering.RouteTLSName(rev.Definition.Name, appKey, routeKey) == ref.Name {
-					service, owner = appKey, "applications."+appKey
-					route = routeKey
-				}
-				for _, expression := range declared.Aliases {
-					if rendering.AliasTLSName(rev.Definition.Name, appKey, routeKey, expression) == ref.Name {
-						service, owner, route, alias = appKey, "applications."+appKey, routeKey, true
-					}
-				}
-			}
-		}
-		for bucketKey, bucket := range rev.Definition.Buckets {
-			if bucket.Route != nil && rendering.BucketRouteTLSName(rev.Definition.Name, bucketKey) == ref.Name {
-				service = "buckets." + bucketKey
-				owner = service
-				route = "route"
+		if len(served) > 0 {
+			first := served[0]
+			service, owner, route, alias = first.Application, first.Service(), first.Route, first.Alias
+			if first.Bucket != "" {
+				service = owner
 			}
 		}
 		for _, obj := range snapshot.Objects {
@@ -129,16 +118,33 @@ func (k *Kernel) reconcileTLS(ctx context.Context, a *runAttachment, target stor
 			}
 		}
 		title := "Issue TLS certificate"
-		if service != "" {
-			title += " for " + service
-		}
-		if route != "" {
-			title += " / " + route
-		}
-		if alias {
-			title += " alias " + desired.certDomains[ref.Name]
+		if len(served) > 1 {
+			// Shared by every route on the hostname: the hostname is what
+			// it is issued for.
+			title += " for " + desired.certDomains[ref.Name]
+		} else {
+			if service != "" {
+				title += " for " + service
+			}
+			if route != "" {
+				title += " / " + route
+			}
+			if alias {
+				title += " alias " + desired.certDomains[ref.Name]
+			}
 		}
 		fields := map[string]any{"tls": true, "certificate": ref.Name, "namespace": ref.Namespace, "phase": "pending", "deadline": deadline.UTC().Format(time.RFC3339)}
+		if len(served) > 1 {
+			routes := make([]string, 0, len(served))
+			for _, endpoint := range served {
+				name := endpoint.Application
+				if endpoint.Bucket != "" {
+					name = endpoint.Service()
+				}
+				routes = append(routes, name+" / "+endpoint.Route)
+			}
+			fields["routes"] = strings.Join(routes, ", ")
+		}
 		detail := "Waiting for certificate observation"
 		level := "info"
 		readOK := true
@@ -251,6 +257,11 @@ func (k *Kernel) reconcileTLS(ctx context.Context, a *runAttachment, target stor
 			judge()
 		}
 		usable := valid && covered
+		// rateLimited: the last issuance failed on the CA's rate limits,
+		// which no retry before rateLimitedUntil (zero when the CA named no
+		// time) can get past.
+		rateLimited := false
+		var rateLimitedUntil time.Time
 		record := k.noteRoute(key, domain, usable, pending && !usable, valid && !covered)
 		serving := ""
 		if valid && !covered {
@@ -301,12 +312,22 @@ func (k *Kernel) reconcileTLS(ctx context.Context, a *runAttachment, target stor
 				fields["phase"] = "backoff"
 				fields["issuance_attempt"] = max(cert.FailedAttempts, 1)
 				fields["next_attempt"] = cert.FailedAttempts + 1
-				detail = fmt.Sprintf("TLS issuance failed · attempt %d", max(cert.FailedAttempts, 1)) + serving
+				detail = fmt.Sprintf("TLS issuance failed · attempt %d", max(cert.FailedAttempts, 1))
 				level = "warn"
 				if !cert.NextRetryTime.IsZero() {
 					fields["next_retry_at"] = cert.NextRetryTime.UTC().Format(time.RFC3339)
 					fields["retry_estimated"] = true
 				}
+				if limited, until := edge.RateLimited(cert.Message); limited {
+					rateLimited = true
+					detail += " · the CA is rate-limiting this hostname"
+					if !until.IsZero() {
+						rateLimitedUntil = until
+						fields["rate_limited_until"] = until.Format(time.RFC3339)
+						detail += " until " + until.Format(time.RFC3339)
+					}
+				}
+				detail += serving
 			default:
 				fields["issuance_attempt"] = cert.FailedAttempts + 1
 				detail = "Waiting for TLS issuance" + serving
@@ -350,10 +371,16 @@ func (k *Kernel) reconcileTLS(ctx context.Context, a *runAttachment, target stor
 				if hopeless {
 					failure = "Next automatic retry is after the rollout deadline"
 				}
+				if rateLimited {
+					failure = "The CA is rate-limiting certificates"
+				}
 				fields["failure"] = failure
 				fields["guidance"] = issuanceGuidance
 				if domain, ok := fields["domain"].(string); ok && domain != "" {
 					failure += " for " + domain
+				}
+				if !rateLimitedUntil.IsZero() {
+					failure += " until " + rateLimitedUntil.Format(time.RFC3339)
 				}
 				out.noteFailure(failure)
 			}

@@ -265,7 +265,8 @@ func (f *Fake) SetObjectStore(name string, status module.ObjectStoreStatus) {
 }
 
 // SetCertificate records one route certificate's issuance projection. The
-// object name must match the rendered Certificate name (RouteTLSName).
+// object name must match the rendered Certificate name: the hostname's
+// first route's RouteTLSName unless a live Certificate already serves it.
 func (f *Fake) SetCertificate(environmentID uuid.UUID, namespace, objectName, service string, status module.CertificateStatus) {
 	f.Upsert(Object{
 		Ref: kube.ObjectRef{

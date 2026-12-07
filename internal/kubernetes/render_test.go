@@ -1300,7 +1300,8 @@ buckets:
 	require.Equal(t, []string{edge.EntryPointWebSecure}, points)
 	secret, _, err := unstructured.NestedString(primary.Object, "spec", "tls", "secretName")
 	require.NoError(t, err)
-	require.Equal(t, BucketRouteTLSName("storage", "files"), secret)
+	require.Equal(t, BucketRouteTLSName("storage", "avatars"), secret,
+		"the hostname's first bucket route names the Certificate both serve")
 	require.Equal(t, map[string]string{
 		LabelManaged: "true", LabelProject: "storage", LabelEnvironment: "env-1", LabelService: "buckets.files",
 	}, primary.GetLabels(), "the service label is the dotted bucket name, like its output Secret")
@@ -1314,24 +1315,41 @@ buckets:
 	require.Equal(t, []string{edge.RedirectMiddlewareName}, routeMiddlewares(t, httpRoute))
 	require.Equal(t, "files.example.com", httpRoute.GetAnnotations()["skali.dev/route-hostname"],
 		"both routers carry the hostname annotation claim release keys on")
-	certificate := byName["Certificate/"+BucketRouteTLSName("storage", "files")]
-	require.NotNil(t, certificate)
-	names, _, err := unstructured.NestedStringSlice(certificate.Object, "spec", "dnsNames")
-	require.NoError(t, err)
-	require.Equal(t, []string{"files.example.com"}, names)
-	require.Equal(t, "buckets.files", certificate.GetLabels()[LabelService])
 	require.NotNil(t, byName["Middleware/redirect-https"], "an automatic bucket route alone brings the redirect Middleware")
 
-	// Two buckets share the hostname with distinct paths and certificates.
+	// Two buckets share the hostname with distinct paths and one
+	// Certificate, carried by the first.
 	avatars := byName["IngressRoute/"+BucketRouteName("storage", "avatars", "primary")]
 	require.NotNil(t, avatars)
 	avatarRoutes, _, err := unstructured.NestedSlice(avatars.Object, "spec", "routes")
 	require.NoError(t, err)
 	require.Contains(t, avatarRoutes[0].(map[string]any)["match"], `Path("/b-avatars-1234abcd")`)
+	avatarSecret, _, err := unstructured.NestedString(avatars.Object, "spec", "tls", "secretName")
+	require.NoError(t, err)
+	require.Equal(t, secret, avatarSecret)
 	avatarsHTTP := byName["IngressRoute/"+BucketRouteName("storage", "avatars", "http")]
 	require.NotNil(t, avatarsHTTP)
 	require.Empty(t, routeMiddlewares(t, avatarsHTTP), "optional keeps serving plain HTTP")
-	require.NotNil(t, byName["Certificate/"+BucketRouteTLSName("storage", "avatars")])
+	certificate := byName["Certificate/"+BucketRouteTLSName("storage", "avatars")]
+	require.NotNil(t, certificate)
+	names, _, err := unstructured.NestedStringSlice(certificate.Object, "spec", "dnsNames")
+	require.NoError(t, err)
+	require.Equal(t, []string{"files.example.com"}, names)
+	require.Equal(t, "buckets.avatars", certificate.GetLabels()[LabelService])
+	require.Nil(t, byName["Certificate/"+BucketRouteTLSName("storage", "files")], "one Certificate per hostname")
+
+	// A bucket route renders only once its bucket is named; until then the
+	// next bucket on the hostname carries the Certificate.
+	partial, err := Render(result, Options{Namespace: "skali-storage", Certificates: true, Variables: options.Variables,
+		BucketNames: map[string]string{"files": "b-files-1234abcd"}})
+	require.NoError(t, err)
+	var carried []string
+	for _, object := range partial {
+		if typed, ok := object.(*unstructured.Unstructured); ok && typed.GetKind() == "Certificate" {
+			carried = append(carried, typed.GetName()+" "+typed.GetLabels()[LabelService])
+		}
+	}
+	require.Equal(t, []string{BucketRouteTLSName("storage", "avatars") + " buckets.files"}, carried)
 
 	// tls disabled: one web router, no certificate.
 	logs := byName["IngressRoute/"+BucketRouteName("storage", "logs", "primary")]
