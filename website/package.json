@@ -43,7 +43,7 @@
 		"@lucide/svelte": "^1.50.0"
 	},
 	"overrides": {
-		"minimatch": "^11.0.3"
+		"minimatch": "^11.0.10"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",
