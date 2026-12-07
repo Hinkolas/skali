@@ -9,11 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Hinkolas/skali/internal/compiler"
 	"github.com/Hinkolas/skali/internal/edge/edgeprobe"
 	rendering "github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/module"
-	"github.com/Hinkolas/skali/internal/utils"
 )
 
 const (
@@ -246,31 +244,23 @@ func (k *Kernel) edgeStatus(environmentID uuid.UUID, certName string) *EdgeStatu
 	}
 }
 
-// edgeResources synthesizes the KindEdge resources for one application's
-// TLS routes and their aliases from the cache, for the module's certificate gate. A route
-// the pass never judged yields nothing; one it judged before any probe
-// (a mismatch found while the prober is absent) carries an empty state.
-func (k *Kernel) edgeResources(environmentID uuid.UUID, definition compiler.ProjectDefinition, key string) []module.ObservedResource {
-	application, ok := definition.Applications[key]
-	if !ok {
+// edgeResources synthesizes the KindEdge resources for the certificate
+// gate of one service from the cache, one per endpoint key (keys), each
+// carrying the verdict of the Certificate bound to it: routes sharing a
+// hostname share the one verdict. An endpoint whose Certificate the pass
+// never judged yields nothing; one judged before any probe (a mismatch
+// found while the prober is absent) carries an empty state.
+func (k *Kernel) edgeResources(environmentID uuid.UUID, keys []string, bindings rendering.CertificateBindings) []module.ObservedResource {
+	if len(keys) == 0 {
 		return nil
 	}
 	k.domainMu.Lock()
 	defer k.domainMu.Unlock()
 	var resources []module.ObservedResource
-	for _, routeKey := range utils.SortedKeys(application.Routes) {
-		route := application.Routes[routeKey]
-		if route.TLS == "disabled" {
-			continue
-		}
-		names := []string{rendering.RouteTLSName(definition.Name, key, routeKey)}
-		for _, alias := range route.Aliases {
-			names = append(names, rendering.AliasTLSName(definition.Name, key, routeKey, alias))
-		}
-		for _, name := range names {
-			if resource, ok := k.edgeResource(environmentID, name); ok {
-				resources = append(resources, resource)
-			}
+	for _, key := range keys {
+		if resource, ok := k.edgeResource(environmentID, bindings.Certificate(key)); ok {
+			resource.Name = key
+			resources = append(resources, resource)
 		}
 	}
 	return resources
@@ -297,22 +287,6 @@ func (k *Kernel) edgeResource(environmentID uuid.UUID, name string) (module.Obse
 			Issued:   record.issued,
 		},
 	}, true
-}
-
-// bucketEdgeResources is edgeResources for one bucket's route: at most one
-// KindEdge resource, named by the bucket's certificate.
-func (k *Kernel) bucketEdgeResources(environmentID uuid.UUID, definition compiler.ProjectDefinition, key string) []module.ObservedResource {
-	bucket, ok := definition.Buckets[key]
-	if !ok || bucket.Route == nil || bucket.Route.TLS == "disabled" {
-		return nil
-	}
-	k.domainMu.Lock()
-	defer k.domainMu.Unlock()
-	resource, ok := k.edgeResource(environmentID, rendering.BucketRouteTLSName(definition.Name, key))
-	if !ok {
-		return nil
-	}
-	return []module.ObservedResource{resource}
 }
 
 func routeKeyOf(environmentID uuid.UUID, certName string) routeKey {

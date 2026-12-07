@@ -154,7 +154,8 @@ on a certificate, and `skali route list`, `skali route probe`, the ready
 summary, and the bucket's Studio page show the certificate and DNS state
 (see docs/limitations.md, "Routes whose domain does not point here yet").
 Several buckets of one environment may share a hostname, each on its own
-path; a bucket cannot share a hostname with an application route yet. The
+path, and then share one certificate for it; a bucket cannot share a
+hostname with an application route yet. The
 variables a route references are never redacted: a hostname the edge
 serves is public by construction.
 
@@ -162,7 +163,8 @@ Changing a bucket's route domain republishes `endpoint` and rolls the
 applications that reference the bucket, and URLs signed for the previous
 host stop working at that moment; there is no grace period with both
 hosts live. Removing the route returns `endpoint` to the in-cluster
-gateway, deletes the routers and the certificate on the next pass, and
+gateway, deletes the routers (and the certificate, unless another bucket
+on the hostname still uses it) on the next pass, and
 releases the hostname once the old routers are confirmed gone. Bucket
 data is never touched by a route change.
 

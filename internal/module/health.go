@@ -165,7 +165,7 @@ type ObservedResource struct {
 }
 
 // EdgeReach is the kernel's verdict on one route domain, keyed by the
-// route's Certificate name. Deferred means the domain does not reach this
+// route's endpoint key (see CertRoute). Deferred means the domain does not reach this
 // installation yet and nothing usable is on hand, so the certificate
 // cannot be validated and must not gate health. Mismatch means a valid
 // certificate exists but was issued for other names (Issued): the route's

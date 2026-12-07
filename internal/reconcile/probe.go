@@ -10,13 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Hinkolas/skali/internal/compiler"
-	"github.com/Hinkolas/skali/internal/edge"
 	"github.com/Hinkolas/skali/internal/edge/edgeprobe"
 	rendering "github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/revision"
 	"github.com/Hinkolas/skali/internal/store"
-	"github.com/Hinkolas/skali/internal/utils"
 )
 
 // ErrNoEdgeProbe: the installation runs without an edge probe (the local
@@ -58,7 +55,7 @@ func (k *Kernel) ProbeRoutes(ctx context.Context, environmentID uuid.UUID) ([]Ro
 	if err != nil {
 		return nil, err
 	}
-	probes, err := routeDomains(rev, variables)
+	probes, err := routeDomains(rev, variables, liveCertificates(k.deps.Observed.Snapshot(environmentID), time.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -109,61 +106,28 @@ func (k *Kernel) targetRevision(ctx context.Context, environmentID uuid.UUID) (s
 	return target, rev, nil
 }
 
-// routeDomains resolves every TLS route of rev, and each of its aliases,
-// to its canonical domain and Certificate name, the same way rendering fills the Certificate's
-// dnsNames, so the strings match what a pass judges under the lock.
-// variables holds at least the values the route domains reference.
-func routeDomains(rev *revision.Revision, variables map[string]string) ([]RouteProbe, error) {
-	var probes []RouteProbe
-	for _, appKey := range utils.SortedKeys(rev.Definition.Applications) {
-		application := rev.Definition.Applications[appKey]
-		for _, routeKey := range utils.SortedKeys(application.Routes) {
-			route := application.Routes[routeKey]
-			if route.TLS == "disabled" {
-				continue
-			}
-			domain, err := compiler.ResolveExpression(route.Domain, variables)
-			if err != nil {
-				return nil, fmt.Errorf("reconcile: route %s/%s domain: %w", appKey, routeKey, err)
-			}
-			domain, err = edge.CanonicalDomain(domain)
-			if err != nil {
-				return nil, fmt.Errorf("reconcile: route %s/%s domain: %w", appKey, routeKey, err)
-			}
-			probes = append(probes, RouteProbe{Service: appKey, Key: routeKey, Domain: domain,
-				certificate: rendering.RouteTLSName(rev.Definition.Name, appKey, routeKey)})
-			for _, alias := range route.Aliases {
-				host, err := compiler.ResolveExpression(alias, variables)
-				if err != nil {
-					return nil, fmt.Errorf("reconcile: route %s/%s alias: %w", appKey, routeKey, err)
-				}
-				host, err = edge.CanonicalDomain(host)
-				if err != nil {
-					return nil, fmt.Errorf("reconcile: route %s/%s alias: %w", appKey, routeKey, err)
-				}
-				probes = append(probes, RouteProbe{Service: appKey, Key: routeKey, Domain: host, Alias: true,
-					certificate: rendering.AliasTLSName(rev.Definition.Name, appKey, routeKey, alias)})
-			}
-		}
+// routeDomains resolves every TLS route of rev, each of its aliases, and
+// each bucket route to its canonical domain and the Certificate bound to
+// it, the same way rendering fills the Certificate's dnsNames, so the
+// strings match what a pass judges under the lock. variables holds at
+// least the values the route domains reference; live is the environment's
+// Certificates, which keep the hostnames they serve.
+func routeDomains(rev *revision.Revision, variables map[string]string, live []rendering.LiveCertificate) ([]RouteProbe, error) {
+	bindings, err := rendering.BindCertificates(rev.Definition, variables, live)
+	if err != nil {
+		return nil, fmt.Errorf("reconcile: %w", err)
 	}
-	// Bucket routes probe like application routes; the service is the
-	// dotted bucket name so a bucket and an application sharing a key
-	// stay apart in the report.
-	for _, bucketKey := range utils.SortedKeys(rev.Definition.Buckets) {
-		route := rev.Definition.Buckets[bucketKey].Route
-		if route == nil || route.TLS == "disabled" {
-			continue
+	endpoints := bindings.Endpoints()
+	probes := make([]RouteProbe, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		// The service of a bucket route is the dotted bucket name, so a
+		// bucket and an application sharing a key stay apart in the report.
+		service := endpoint.Application
+		if endpoint.Bucket != "" {
+			service = endpoint.Service()
 		}
-		domain, err := compiler.ResolveExpression(route.Domain, variables)
-		if err != nil {
-			return nil, fmt.Errorf("reconcile: bucket %s route domain: %w", bucketKey, err)
-		}
-		domain, err = edge.CanonicalDomain(domain)
-		if err != nil {
-			return nil, fmt.Errorf("reconcile: bucket %s route domain: %w", bucketKey, err)
-		}
-		probes = append(probes, RouteProbe{Service: "buckets." + bucketKey, Key: "route", Domain: domain,
-			certificate: rendering.BucketRouteTLSName(rev.Definition.Name, bucketKey)})
+		probes = append(probes, RouteProbe{Service: service, Key: endpoint.Route, Domain: endpoint.Domain,
+			Alias: endpoint.Alias, certificate: endpoint.Certificate})
 	}
 	return probes, nil
 }

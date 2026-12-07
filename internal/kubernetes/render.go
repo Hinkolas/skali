@@ -136,6 +136,17 @@ type Options struct {
 	// skalid image, which carries `skalid net-wait`). Empty renders no wait,
 	// so offline rendering stays independent of a live platform.
 	WaitImage string
+
+	// LiveCertificates lists the Certificates already in the namespace, so
+	// a hostname keeps the Certificate that serves it (BindCertificates).
+	// Nil binds every hostname to its first endpoint's name.
+	LiveCertificates []LiveCertificate
+
+	// certificates binds each TLS endpoint to the Certificate serving its
+	// hostname; emits marks the one endpoint per Certificate that renders
+	// it. Render fills both when Certificates is set.
+	certificates CertificateBindings
+	emits        map[string]bool
 }
 
 // revisionHistoryLimit bounds retained ReplicaSets. Rollback re-renders old
@@ -157,6 +168,14 @@ func Render(result *compiler.Result, options Options) ([]runtime.Object, error) 
 	}
 	if _, err := compiler.ResolveRoutes(result.Definition, options.Variables); err != nil {
 		return nil, err
+	}
+	if options.Certificates {
+		bindings, err := BindCertificates(result.Definition, options.Variables, options.LiveCertificates)
+		if err != nil {
+			return nil, err
+		}
+		options.certificates = bindings
+		options.emits = emittingEndpoints(bindings, options.BucketNames)
 	}
 	var objects []runtime.Object
 	// One shared redirect Middleware serves every `tls: automatic` route of
@@ -187,6 +206,25 @@ func Render(result *compiler.Result, options Options) ([]runtime.Object, error) 
 		return nil, err
 	}
 	return objects, nil
+}
+
+// emittingEndpoints picks, per bound Certificate, the first endpoint that
+// renders this pass to render it under its own labels. A bucket route
+// renders only once its store bucket name is known, so it cannot carry a
+// Certificate before then.
+func emittingEndpoints(bindings CertificateBindings, bucketNames map[string]string) map[string]bool {
+	emits := map[string]bool{}
+	rendered := map[string]bool{}
+	for _, endpoint := range bindings.Endpoints() {
+		if endpoint.Bucket != "" && bucketNames[endpoint.Bucket] == "" {
+			continue
+		}
+		if !rendered[endpoint.Certificate] {
+			rendered[endpoint.Certificate] = true
+			emits[endpoint.Key] = true
+		}
+	}
+	return emits
 }
 
 // environmentLabels labels an object owned by the environment rather than
@@ -302,7 +340,8 @@ func renderBucketRoutes(project compiler.ProjectDefinition, options Options) ([]
 		}
 		match := edge.BucketMatch(domain, bucket)
 		if options.Certificates && route.TLS != "disabled" {
-			secretName := BucketRouteTLSName(project.Name, key)
+			endpoint := BucketRouteTLSName(project.Name, key)
+			secretName := options.certificates.Certificate(endpoint)
 			objects = append(objects, annotate(edge.IngressRoute(options.Namespace, BucketRouteName(project.Name, key, "primary"),
 				maps.Clone(labels), []string{edge.EntryPointWebSecure},
 				[]edge.Route{{Match: match, Service: backend}}, secretName)))
@@ -313,7 +352,9 @@ func renderBucketRoutes(project compiler.ProjectDefinition, options Options) ([]
 			objects = append(objects, annotate(edge.IngressRoute(options.Namespace, BucketRouteName(project.Name, key, "http"),
 				maps.Clone(labels), []string{edge.EntryPointWeb},
 				[]edge.Route{httpRoute}, "")))
-			objects = append(objects, edge.Certificate(options.Namespace, secretName, domain, maps.Clone(labels)))
+			if options.emits[endpoint] {
+				objects = append(objects, edge.Certificate(options.Namespace, secretName, domain, maps.Clone(labels)))
+			}
 		} else {
 			objects = append(objects, annotate(edge.IngressRoute(options.Namespace, BucketRouteName(project.Name, key, "primary"),
 				maps.Clone(labels), []string{edge.EntryPointWeb},
@@ -535,7 +576,10 @@ func renderApplication(project compiler.ProjectDefinition, key string, options O
 			serving = []string{edge.CompressMiddlewareName}
 		}
 		if options.Certificates && route.TLS != "disabled" {
-			secretName := RouteTLSName(project.Name, key, routeKey)
+			// Every route on a hostname serves the one Certificate bound
+			// to it; the hostname's first rendering route carries it.
+			endpoint := RouteTLSName(project.Name, key, routeKey)
+			secretName := options.certificates.Certificate(endpoint)
 			objects = append(objects, edge.IngressRoute(options.Namespace, RouteName(project.Name, key, routeKey, "primary"),
 				maps.Clone(labels), []string{edge.EntryPointWebSecure},
 				[]edge.Route{{Match: match, Service: backend, Middlewares: serving}}, secretName))
@@ -549,7 +593,9 @@ func renderApplication(project compiler.ProjectDefinition, key string, options O
 			objects = append(objects, edge.IngressRoute(options.Namespace, RouteName(project.Name, key, routeKey, "http"),
 				maps.Clone(labels), []string{edge.EntryPointWeb},
 				[]edge.Route{httpRoute}, ""))
-			objects = append(objects, edge.Certificate(options.Namespace, secretName, domain, maps.Clone(labels)))
+			if options.emits[endpoint] {
+				objects = append(objects, edge.Certificate(options.Namespace, secretName, domain, maps.Clone(labels)))
+			}
 		} else {
 			objects = append(objects, edge.IngressRoute(options.Namespace, RouteName(project.Name, key, routeKey, "primary"),
 				maps.Clone(labels), []string{edge.EntryPointWeb},
@@ -657,13 +703,16 @@ func renderRouteAliases(projectName, key, routeKey string, route compiler.Route,
 		}
 		plain := edge.Route{Match: edge.HTTPMatch(host, "/"), Service: backend, Middlewares: []string{plainName}}
 		if tls {
-			secretName := AliasTLSName(projectName, key, routeKey, alias)
+			endpoint := AliasTLSName(projectName, key, routeKey, alias)
+			secretName := options.certificates.Certificate(endpoint)
 			objects = append(objects, annotate(edge.IngressRoute(options.Namespace, AliasRouteName(projectName, key, routeKey, alias, "primary"),
 				maps.Clone(labels), []string{edge.EntryPointWebSecure},
 				[]edge.Route{{Match: edge.HostMatch(host, "/"), Service: backend, Middlewares: []string{secureName}}}, secretName)))
 			objects = append(objects, annotate(edge.IngressRoute(options.Namespace, AliasRouteName(projectName, key, routeKey, alias, "http"),
 				maps.Clone(labels), []string{edge.EntryPointWeb}, []edge.Route{plain}, "")))
-			objects = append(objects, edge.Certificate(options.Namespace, secretName, host, maps.Clone(labels)))
+			if options.emits[endpoint] {
+				objects = append(objects, edge.Certificate(options.Namespace, secretName, host, maps.Clone(labels)))
+			}
 		} else {
 			// Without a certificate there is no solver to make room for.
 			plain.Match = edge.HostMatch(host, "/")

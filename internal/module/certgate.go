@@ -6,8 +6,10 @@ import (
 	"time"
 )
 
-// CertRoute is one TLS-capable route a service owns, named by its
-// Certificate object (the renderer's RouteTLSName or BucketRouteTLSName).
+// CertRoute is one TLS-capable route a service owns, named by its endpoint
+// key (the renderer's RouteTLSName, AliasTLSName or BucketRouteTLSName).
+// The kernel hands the gate the Certificate serving the route's hostname
+// under that key; routes on one hostname share it.
 type CertRoute struct {
 	Name string
 	TLS  string
@@ -28,9 +30,14 @@ func CertificateGate(observed []ObservedResource, routes []CertRoute, evaluation
 		if route.TLS == "disabled" {
 			continue
 		}
+		certificate := findCertificate(observed, route.Name)
+		edge := findEdge(observed, route.Name)
+		// Diagnostics name the Certificate the edge serves, which is the
+		// route's own only when no other route shares its hostname.
 		name := route.Name
-		certificate := findCertificate(observed, name)
-		edge := findEdge(observed, name)
+		if certificate != nil && certificate.SecretName != "" {
+			name = certificate.SecretName
+		}
 		valid := certificate != nil && !certificate.NotAfter.IsZero() && now.Before(certificate.NotAfter)
 		// A valid certificate issued for other names (the route's domain
 		// changed on the same key) is unissued for the desired domain.

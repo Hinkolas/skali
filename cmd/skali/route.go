@@ -9,6 +9,7 @@ import (
 
 	"github.com/Hinkolas/skali/internal/client"
 	"github.com/Hinkolas/skali/internal/clirender"
+	"github.com/Hinkolas/skali/internal/edge"
 )
 
 // newRouteCommand groups the public-route views of one environment: what
@@ -126,7 +127,11 @@ func routeListLine(style *clirender.Style, label string, route client.RouteStatu
 	case route.Deferred():
 		line += "  " + style.Yellow("cert deferred · domain not pointing here yet")
 	case route.Certificate != nil && route.Certificate.State != "active":
-		line += "  " + style.Dim("cert ") + route.Certificate.State
+		state := route.Certificate.State
+		if limit := rateLimitLabel(route.Certificate); limit != "" {
+			state += " · " + limit
+		}
+		line += "  " + style.Dim("cert ") + state
 	case route.Certificate != nil:
 		line += "  " + style.Dim("cert active")
 	}
@@ -134,6 +139,23 @@ func routeListLine(style *clirender.Style, label string, route client.RouteStatu
 		line += "  " + style.Dim("edge "+route.Edge.State)
 	}
 	return line
+}
+
+// rateLimitLabel says when a failing certificate's last issuance was
+// refused under the CA's rate limits, with the retry time the CA named:
+// no redeploy gets a certificate before then. Empty otherwise.
+func rateLimitLabel(certificate *client.CertificateStatus) string {
+	if certificate.State != "failing" {
+		return ""
+	}
+	limited, until := edge.RateLimited(certificate.Message)
+	if !limited {
+		return ""
+	}
+	if until.IsZero() {
+		return "rate-limited by the CA"
+	}
+	return "rate-limited by the CA until " + until.Format("2006-01-02 15:04 MST")
 }
 
 // routeProbeLines renders one block per probed route: the verdict, its

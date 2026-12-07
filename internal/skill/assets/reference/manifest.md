@@ -215,8 +215,12 @@ reason). `skali route probe` checks the domains right now, address by
 address, and counts a domain that answers here as arrived, which also
 retries a certificate stuck in backoff. A domain that does point here but
 fails validation fails the run at the rollout deadline with the issuance
-reason, for a first issuance and for a renamed route alike. Each route has an
-**Issue TLS certificate** checkpoint with the
+reason, for a first issuance and for a renamed route alike. The edge picks a
+certificate by hostname before it sees the path, so every route on one
+hostname shares one certificate, issued once, and the CA is asked for it once
+however many routes serve the hostname. Each certificate has an
+**Issue TLS certificate** checkpoint (titled with the hostname when routes
+share it) with the
 issuance attempt, consecutive failure count, last failure, estimated next retry,
 and the current CertificateRequest, ACME Order and validation challenge details.
 The CLI shows the checkpoint as one row per issuance attempt with its
@@ -241,8 +245,9 @@ answered as this installation. HTTP routers reserve
 `/.well-known/acme-challenge/` for cert-manager's solver and
 `/.well-known/skali-edge` for the installation's own edge identity, and do
 not redirect either to HTTPS. If the ACME response reports a rate
-limit, honor the CA's retry window before redeploying; forcing another attempt
-does not reset a CA limit.
+limit, the checkpoint, the run's failure and `skali route list` say so with the
+retry time the CA named; honor that window before redeploying, since forcing
+another attempt does not reset a CA limit.
 
 `aliases` lists hostnames the edge answers with a permanent redirect to
 the route's domain, keeping path and query (`www.example.com/a?b` lands on

@@ -201,7 +201,9 @@ func routeReadyLine(style *clirender.Style, route client.RouteStatus, ports edge
 		line += "  " + style.Dim("cert ") + style.Yellow("deferred · domain not pointing here yet")
 	case route.Certificate != nil && route.Certificate.State != "active":
 		detail := stateColor(style, route.Certificate.State)
-		if route.Certificate.Reason != "" {
+		if limit := rateLimitLabel(route.Certificate); limit != "" {
+			detail += " (" + limit + ")"
+		} else if route.Certificate.Reason != "" {
 			detail += " (" + route.Certificate.Reason + ")"
 		}
 		line += "  " + style.Dim("cert ") + detail

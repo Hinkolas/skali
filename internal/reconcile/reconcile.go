@@ -202,7 +202,7 @@ func (k *Kernel) reconcileEnvironment(ctx context.Context, environmentID uuid.UU
 
 	// Pre-pass health gates later batches: a dependency that is not ready
 	// produces a visible waiting step, not an opaque retry.
-	preHealth := healthByService(k.evaluateServices(environmentID, rev, snapshot, intercepts, nil, desired.colors))
+	preHealth := healthByService(k.evaluateServices(environmentID, rev, snapshot, intercepts, nil, desired.colors, desired.certificates))
 	var unhealthyEarlier []string
 	// withheld names every service of the target revision this pass did not
 	// bring to its desired state, with the reason: a claim that is not
@@ -384,7 +384,7 @@ func (k *Kernel) reconcileEnvironment(ctx context.Context, environmentID uuid.UU
 
 	// Evaluate over a post-apply snapshot and activate when every service of
 	// the target revision passes its health conditions on a fresh view.
-	statuses := k.evaluateServices(environmentID, rev, k.deps.Observed.Snapshot(environmentID), intercepts, nil, desired.colors)
+	statuses := k.evaluateServices(environmentID, rev, k.deps.Observed.Snapshot(environmentID), intercepts, nil, desired.colors, desired.certificates)
 	// The list rollup reads this verdict instead of projecting status per
 	// environment; it is the same evaluation over the same snapshot.
 	k.recordHealth(environmentID, statuses, time.Now())
@@ -569,7 +569,7 @@ func (k *Kernel) prepareEdgeVerdicts(ctx context.Context, environmentID uuid.UUI
 		slog.DebugContext(ctx, "edge probe phase skipped", "environment_id", environmentID, "err", err)
 		return interval
 	}
-	routes, err := routeDomains(rev, values)
+	routes, err := routeDomains(rev, values, liveCertificates(k.deps.Observed.Snapshot(environmentID), time.Now()))
 	if err != nil {
 		slog.DebugContext(ctx, "edge probe phase skipped", "environment_id", environmentID, "err", err)
 		return interval
@@ -871,6 +871,9 @@ func (k *Kernel) desiredSet(ctx context.Context, inputs *passInputs, rev *revisi
 	}
 	renderOptions.Variables = variables
 	renderOptions.BucketNames = bucketNames
+	// Routes sharing a hostname share one Certificate, and a hostname
+	// keeps the live Certificate already serving it.
+	renderOptions.LiveCertificates = liveCertificates(snapshot, time.Now())
 	renderOptions.WaitImage = k.releaseWaitImage(ctx, rev.Definition)
 	// Bucket routes resolve here, against the same values the render
 	// sees, so the hostname the claim records is the one the edge serves.
@@ -925,6 +928,14 @@ func (k *Kernel) desiredSet(ctx context.Context, inputs *passInputs, rev *revisi
 	if err != nil {
 		return nil, err
 	}
+	var certificates rendering.CertificateBindings
+	if renderOptions.Certificates {
+		// The same inputs as the render: it bound these already.
+		certificates, err = rendering.BindCertificates(rev.Definition, variables, renderOptions.LiveCertificates)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := rendering.ValidateObjects(append([]runtime.Object{namespace, secret, policy}, objects...)); err != nil {
 		return nil, err
 	}
@@ -943,7 +954,7 @@ func (k *Kernel) desiredSet(ctx context.Context, inputs *passInputs, rev *revisi
 	delete(services, "")
 	return &desiredSet{namespace: namespace, secret: secret, policy: policy,
 		environment: shared.rest, services: services, refs: refsList,
-		colors: colors, plans: plans, certDomains: certDomains, bucketRoutes: bucketRoutes}, nil
+		colors: colors, plans: plans, certDomains: certDomains, certificates: certificates, bucketRoutes: bucketRoutes}, nil
 }
 
 // resolveBucketRoutes projects the resolved hostname list onto the routed
