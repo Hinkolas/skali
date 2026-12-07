@@ -65,8 +65,8 @@ path.
 4. **Scan the new images** with the image audit (`audit.yml` with
    `images=true`, see [development](development.md)) and record the result in the
    release's dependency review.
-5. **Test it live.** `TestLivePoolPatchUpdate` moves a pool along the
-   catalog's PostgreSQL 17 transition on the k3d test cluster. It checks
+5. **Test it live.** `TestLivePoolPatchUpdate` moves a pool along each
+   major's newest catalog transition on the k3d test cluster. It checks
    that the pool reads as unsettled until it runs the new image, that data
    survives, and that the server reports the new version. Before the
    release, rehearse an upgrade from the previous release candidate with
@@ -74,6 +74,67 @@ path.
    database move.
 
 ## Record
+
+### 2026-12-07: 17.11 → 17.12 and 18.6 → 18.7
+
+Both releases came out on 2026-11-12 and fix 47 (17.12) and 52 (18.7)
+CVEs, most of them code execution or privilege escalation by an
+authenticated SQL user. On shared pools, that user can be another
+project's application. The image audit found 34 high-severity
+`postgresql-17` advisories in the 17.11 image and none in 17.12. Trivy
+has no advisory data for the PostgreSQL Global Development Group's
+18 packages, so 18.6 showed none, but 18.7 fixes the same set.
+
+| | 17.11 → 17.12 | 18.6 → 18.7 |
+| --- | --- | --- |
+| Debian base | 13.7 → 13.8 (trixie) | 13.7 → 13.8 (trixie) |
+| glibc / ICU | 2.41 / 76, unchanged | 2.41 / 76, unchanged |
+| pgaudit | 17.1 → 17.2, upgrade script is comments only | 18.0 → 18.1, comments only |
+| pgvector | 0.8.7, repackaged (`-2.pgdg13+1`) | 0.8.7, repackaged |
+| Other extensions | unchanged | unchanged |
+
+The architectures were identical on arm64 and amd64. The earlier
+transitions (17.9 and 18.4) stay in `PatchesFrom`, so pools still on
+them move straight to the new images.
+
+The release notes for [17.12](https://www.postgresql.org/docs/release/17.12/)
+and [18.7](https://www.postgresql.org/docs/release/18.7/) require no dump
+and restore. Their "earlier than 17.11 / 18.6" pointers lead to the
+2026-10-22 review below.
+
+- **Not applicable:**
+  - Incremental backups should be retaken. Skali's backups are
+    `pg_dump` archives, and it takes no incremental base backups.
+  - System catalogs are rejected as logical replication targets, and
+    `output_plugin_libraries` is checked on assignment. Skali uses
+    neither logical replication nor decoding plugins.
+- **Platform:**
+  - Neither the platform database schema nor the object store's filer
+    table has `bpchar`, GIN, GiST, trigram or partitioned-table indexes,
+    so none of the reindex items apply.
+  - Backups run `pg_dump` and `pg_restore` in the pool's own image, so
+    the `pg_restore` and `pg_dump` fixes ship with the pool update.
+  - pgvector is the only C extension Skali offers outside contrib. Both
+    images carry it rebuilt against the new server, which the
+    composite-type hardening asks for.
+- **Tenant-conditional, for the release notes:**
+  - Reindex btree indexes on `bpchar` columns, and `gist_trgm_ops`
+    (pg_trgm GiST) indexes (17.12 and 18.7).
+  - Reindex GIN indexes, and the TOAST indexes of tables reporting
+    "missing chunk number", if they show signs of corruption.
+  - On 18, find `NOT NULL NO INHERIT` constraints on partitioned tables
+    with the query in the 18.7 notes, and drop or repair them.
+  - Behavior changes that can surface in applications: `ALTER COLUMN
+    TYPE` is refused when a function default or SQL function body
+    depends on the type; `INSERT ... ON CONFLICT` on views that cannot
+    support it fails; casts in `to_json()` and foreign-key checks need
+    `EXECUTE` on the cast function; join removal was rewritten, so plans
+    can change.
+
+`TestLivePoolPatchUpdate`, now run for every major, passed on k3d with
+CNPG 1.30.1 for 17.11 → 17.12 and 18.6 → 18.7. The operator restarted each
+single-instance primary in place. The live database suite
+(`task test:live:substrate:database`) passed on the new images.
 
 ### 2026-10-22: 17.9 → 17.11 and 18.4 → 18.6
 
