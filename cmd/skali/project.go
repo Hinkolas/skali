@@ -43,15 +43,16 @@ func newValidateCommand() *cobra.Command {
 			)
 
 			if envFile != "" {
-				resolved, path, skipped, err := resolveValues(result, envFile)
+				resolved, file, skipped, err := resolveValues(result, envFile)
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(command.OutOrStdout(), "  values %s: %d set\n", path, len(resolved))
+				fmt.Fprintf(command.OutOrStdout(), "  values %s: %d set\n", file.Path, len(resolved))
 				if len(skipped) > 0 {
 					fmt.Fprintf(command.OutOrStdout(), "  warning: skipped keys not referenced by the manifest: %s\n",
 						strings.Join(skipped, ", "))
 				}
+				printExpansionWarnings(command.OutOrStdout(), file)
 			}
 			for _, hint := range healthHints(result) {
 				fmt.Fprintln(command.OutOrStdout(), "  "+hint)
@@ -92,10 +93,11 @@ func newCompileCommand() *cobra.Command {
 				_, err = fmt.Fprintln(command.OutOrStdout(), string(data))
 				return err
 			case "revision":
-				resolved, _, _, err := resolveValues(result, envFile)
+				resolved, file, _, err := resolveValues(result, envFile)
 				if err != nil {
 					return err
 				}
+				printExpansionWarnings(command.ErrOrStderr(), file)
 				buildImages, err := parseImages(images)
 				if err != nil {
 					return err
@@ -127,10 +129,11 @@ func newCompileCommand() *cobra.Command {
 				_, err = fmt.Fprintln(command.OutOrStdout(), string(data))
 				return err
 			case "kubernetes":
-				resolved, _, _, err := resolveValues(result, envFile)
+				resolved, file, _, err := resolveValues(result, envFile)
 				if err != nil {
 					return err
 				}
+				printExpansionWarnings(command.ErrOrStderr(), file)
 				buildImages, err := parseImages(images)
 				if err != nil {
 					return err
@@ -192,20 +195,20 @@ func loadAndCompile(explicit string, outputs ...io.Writer) (*compiler.Result, *m
 // are an error; unreferenced keys are skipped and reported. Without a file
 // it resolves an empty value set, so definitions whose values all carry
 // defaults still render.
-func resolveValues(result *compiler.Result, envFile string) (map[string]string, string, []string, error) {
+func resolveValues(result *compiler.Result, envFile string) (map[string]string, *values.File, []string, error) {
 	file := &values.File{Path: "(none)", Values: map[string]string{}}
 	if envFile != "" {
 		parsed, err := values.ParseFile(envFile)
 		if err != nil {
-			return nil, "", nil, err
+			return nil, nil, nil, err
 		}
 		file = parsed
 	}
 	kept, missing, skipped := values.Conform(result.Definition.RequiredVariables, file.Values)
 	if len(missing) > 0 {
-		return nil, "", nil, fmt.Errorf("%s: missing required project values: %s", file.Path, strings.Join(missing, ", "))
+		return nil, nil, nil, fmt.Errorf("%s: missing required project values: %s", file.Path, strings.Join(missing, ", "))
 	}
-	return kept, file.Path, skipped, nil
+	return kept, file, skipped, nil
 }
 
 // artifactsForRevision converts pinned --image references into revision

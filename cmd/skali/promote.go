@@ -175,6 +175,7 @@ func runPromoteFlow(command *cobra.Command, opts *deployOptions, planOnly bool) 
 		if planOnly {
 			fmt.Fprintf(out, "%s       %s %s\n", style.Dim("values"), file.Path,
 				style.Dim("(applies at deploy; the plan uses stored values)"))
+			printExpansionWarnings(out, file)
 		} else {
 			staged, err := api.StageValues(ctx, environmentID, file.Values, sourceRevision.DefinitionVersionID)
 			if err != nil {
@@ -183,6 +184,7 @@ func runPromoteFlow(command *cobra.Command, opts *deployOptions, planOnly bool) 
 			candidateID = staged.CandidateID
 			fmt.Fprintf(out, "%s       %s %s\n", style.Dim("values"), file.Path,
 				style.Dim(fmt.Sprintf("(%d staged)", len(staged.Staged))))
+			printExpansionWarnings(out, file)
 			if len(staged.Skipped) > 0 {
 				fmt.Fprintf(out, "  %s\n", style.Yellow("warning: skipped keys not referenced by the manifest: "+
 					strings.Join(staged.Skipped, ", ")))

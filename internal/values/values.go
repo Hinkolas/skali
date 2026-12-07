@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -23,6 +24,10 @@ import (
 type File struct {
 	Path   string
 	Values map[string]string
+	// Unresolved lists the $NAME references the parser replaced with
+	// nothing, in file order. Callers print Warnings: the values are still
+	// what dotenv semantics say, but rarely what the author meant.
+	Unresolved []Reference
 }
 
 func ParseFile(path string) (*File, error) {
@@ -30,11 +35,11 @@ func ParseFile(path string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve environment file path: %w", err)
 	}
-	parsed, err := godotenv.Read(absolute)
+	data, err := os.ReadFile(absolute)
 	if err != nil {
 		return nil, fmt.Errorf("read environment file %s: %w", absolute, err)
 	}
-	return &File{Path: absolute, Values: parsed}, nil
+	return Parse(data, absolute)
 }
 
 func Parse(data []byte, path string) (*File, error) {
@@ -42,7 +47,7 @@ func Parse(data []byte, path string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse environment file %s: %w", path, err)
 	}
-	return &File{Path: path, Values: parsed}, nil
+	return &File{Path: path, Values: parsed, Unresolved: unresolvedReferences(data)}, nil
 }
 
 // MissingError reports required values absent from a provided set.

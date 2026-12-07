@@ -129,6 +129,25 @@ them as part of the plan. `skali values` and `skali dev values` list
 what is stored by name and version. `.env` and `.env.*` files never
 enter build contexts.
 
+Env files use dotenv quoting, and a dollar sign is not always literal.
+In an unquoted or double-quoted value, `$NAME` and `${NAME}` (capitals,
+digits, and underscores) are replaced with the value of a key defined
+above it in the same file, and with nothing otherwise; the process
+environment is not consulted. Single-quoted values are taken literally,
+and `\$` keeps a dollar sign in the other forms. Write generated secrets in
+single quotes:
+
+```dotenv
+DB_HOST=db.internal
+DATABASE_URL="postgres://app@$DB_HOST/app"   # $DB_HOST expands
+ROOT_PASSWORD='ab$XYzrest#123'                # literal
+API_TOKEN="ab\$XYz"                           # literal: ab$XYz
+```
+
+`skali deploy`, `skali dev`, `skali validate --env-file`, and `skali
+compile` warn about every reference to a name the file does not define
+above it, because that part of the value was dropped.
+
 ## Applications
 
 ```yaml

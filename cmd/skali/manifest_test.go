@@ -244,3 +244,31 @@ func TestInvalidFirstUseDoesNotRecordReview(t *testing.T) {
 	require.Error(t, err)
 	require.NoDirExists(t, filepath.Join(filepath.Dir(path), ".skali"))
 }
+
+// A dollar sign followed by capitals in an env file value is dotenv
+// expansion; validate says when it dropped part of a value (#288).
+func TestValidateWarnsAboutDroppedReferences(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "skali.yml")
+	require.NoError(t, os.WriteFile(path, []byte(`name: demo
+applications:
+  web:
+    image: example.invalid/web:1
+    environment:
+      ROOT_PASSWORD: "${ROOT_PASSWORD}"
+`), 0600))
+	envFile := filepath.Join(directory, ".env")
+	require.NoError(t, os.WriteFile(envFile, []byte("ROOT_PASSWORD=\"ab$XYzrest#123\"\n"), 0600))
+
+	root := newRootCommand()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	require.NoError(t, execute(root, "validate", "--manifest", path, "--env-file", envFile))
+	require.Contains(t, out.String(), `warning: ROOT_PASSWORD (line 1): $XY is not a key defined above it, so it was replaced with nothing; `+
+		`single-quote the value or write \$ to keep a literal dollar sign`)
+
+	require.NoError(t, os.WriteFile(envFile, []byte("ROOT_PASSWORD='ab$XYzrest#123'\n"), 0600))
+	out.Reset()
+	require.NoError(t, execute(root, "validate", "--manifest", path, "--env-file", envFile))
+	require.NotContains(t, out.String(), "warning")
+}

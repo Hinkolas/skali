@@ -115,6 +115,9 @@ func checkExample(directory string) error {
 	provided := map[string]string{}
 	envExample := filepath.Join(directory, ".env.example")
 	if file, err := values.ParseFile(envExample); err == nil {
+		if warnings := file.Warnings(); len(warnings) > 0 {
+			return fmt.Errorf("%s: %s", envExample, strings.Join(warnings, "; "))
+		}
 		provided = file.Values
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err

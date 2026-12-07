@@ -16,6 +16,10 @@ Values come from --env-file, else the env file (or stored values)
 remembered for the environment in .skali/, else a one-time pick among
 the checkout's .env/.env.* files that is remembered from then on;
 --pick-env-file asks again. Without env files the stored values apply.
+Env files expand $NAME and ${NAME} in unquoted and double-quoted values
+from keys defined above them, so single-quote secrets that contain a
+dollar sign (or write \$); the deploy warns when a reference matched
+no key and was dropped.
 
 The deploy records the git commit it builds from and compares the
 checkout with the commit the environment runs, fetching the remotes
