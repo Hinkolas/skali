@@ -41,14 +41,20 @@ func (i Image) Patches(ref string) bool {
 var catalog = map[string]map[int]Image{
 	"postgres": {
 		17: {
-			Ref:         "ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie",
-			Extensions:  dbcatalog.Extensions("postgres", 17),
-			PatchesFrom: []string{"ghcr.io/cloudnative-pg/postgresql:17.9-system-trixie"},
+			Ref:        "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
+			Extensions: dbcatalog.Extensions("postgres", 17),
+			PatchesFrom: []string{
+				"ghcr.io/cloudnative-pg/postgresql:17.9-system-trixie",
+				"ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie",
+			},
 		},
 		18: {
-			Ref:         "ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie",
-			Extensions:  dbcatalog.Extensions("postgres", 18),
-			PatchesFrom: []string{"ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie"},
+			Ref:        "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
+			Extensions: dbcatalog.Extensions("postgres", 18),
+			PatchesFrom: []string{
+				"ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie",
+				"ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie",
+			},
 		},
 	},
 }

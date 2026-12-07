@@ -2,6 +2,7 @@ package cnpg_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,9 +20,18 @@ import (
 // the real operator. It reads as unsettled from the apply until its member
 // runs the new image (cnpg.Settled, the predicate the substrate's patch
 // rollout waits on), its data survives, and the server reports the new
-// version.
+// version. Every major moves along its own transition.
 func TestLivePoolPatchUpdate(t *testing.T) {
 	t.Parallel()
+	for _, major := range cnpg.SupportedMajors("postgres") {
+		t.Run(fmt.Sprintf("postgres-%d", major), func(t *testing.T) {
+			t.Parallel()
+			testPoolPatchUpdate(t, major)
+		})
+	}
+}
+
+func testPoolPatchUpdate(t *testing.T, major int) {
 	config := kubetest.Config(t)
 	client, err := kube.NewFromConfig(config)
 	require.NoError(t, err)
@@ -29,10 +39,12 @@ func TestLivePoolPatchUpdate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
-	image, ok := cnpg.Lookup("postgres", 17)
+	image, ok := cnpg.Lookup("postgres", major)
 	require.True(t, ok)
 	require.NotEmpty(t, image.PatchesFrom)
-	from := image.PatchesFrom[0]
+	// The newest reviewed transition: the one a release adds and the one
+	// pools on the previous release take.
+	from := image.PatchesFrom[len(image.PatchesFrom)-1]
 	render := func(ref string) *unstructured.Unstructured {
 		return cnpg.RenderCluster(cnpg.ClusterSpec{
 			Namespace: namespace, Name: "pool", Image: ref, Instances: 1, StorageBytes: 1 << 30,

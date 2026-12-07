@@ -46,7 +46,7 @@ const (
 	// skali-db onto a new pin, so a change takes the same review as a pool
 	// patch (docs/postgres-patch-updates.md). Never pin below a previously
 	// running major: CNPG refuses downgrades.
-	BootstrapPostgresImage = "ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie"
+	BootstrapPostgresImage = "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie"
 	// CertManagerVersion pins the vendored cert-manager release.
 	CertManagerVersion = "1.21.2"
 	// CertManagerNamespace is the namespace the vendored manifest creates;
