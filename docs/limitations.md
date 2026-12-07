@@ -5,6 +5,27 @@ Each one is deliberate for now; the larger directions are in
 [`ROADMAP.md`](../ROADMAP.md) and the concrete work in
 [issues](https://github.com/Hinkolas/skali/issues).
 
+## Ubuntu 26.04 hosts are refused
+
+On Ubuntu 26.04 (kernel 7.0), AppArmor stacks the profile that every
+container runs under, and the containerd inside the k3s that Skali installs
+then denies signals between a container's own processes. PostgreSQL relies
+on those signals, so the bootstrap database never starts and
+`skali cluster init` would hang at **Apply bootstrap database**. The
+containerd fix (containerd#14487) shipped in containerd 2.3.8 and 2.4.3; k3s
+releases up to v1.36.7 bundle 2.3.7.
+
+`skali cluster init` and node joins test for this before they change
+anything: they load a stand-in profile, check whether a process confined
+like a container can signal its own child, and refuse the host if not. Use
+Ubuntu 24.04 LTS or Debian until a Skali release pins a k3s with the fix;
+that release lifts the refusal. `skali cluster diagnose` runs the same test
+with containerd's own profile on installed nodes, so a node moved to an
+affected kernel fails its diagnosis with the cause instead of only stuck
+databases. Lowering `kernel.apparmor_restrict_unprivileged_unconfined`
+avoids the stacking, but it weakens a host-wide hardening default and is
+not a supported setup.
+
 ## Volumes are never reclaimed automatically
 
 The reconciler prunes stateless objects (workloads, services, routes) that

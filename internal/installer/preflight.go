@@ -207,7 +207,7 @@ func validateNodeMetadata(ctx context.Context, runner host.Runner, resolved reso
 			return err
 		}
 	}
-	return nil
+	return preflightContainerSignals(ctx, runner)
 }
 
 // ValidateEnrolledHost applies the installer metadata validation without

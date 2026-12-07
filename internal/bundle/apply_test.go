@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -145,4 +146,24 @@ func TestApplyObjectsSwitchesDeploymentToRecreate(t *testing.T) {
 	require.NoError(t, applier.ApplyObjects(context.Background(), []unstructured.Unstructured{*deployment}))
 	require.True(t, switched)
 	require.Equal(t, 2, applies, "the apply is retried once after the switch")
+}
+
+// A wait whose deadline expires inside the probe's own request names what
+// it waited for, not only the client's deadline error; a wait whose
+// caller went away keeps the caller's error.
+func TestWaitNamesWhatTimedOut(t *testing.T) {
+	t.Parallel()
+	applier := &Applier{PollInterval: time.Millisecond, WaitTimeout: 20 * time.Millisecond}
+	blocking := func(ctx context.Context) (bool, error) {
+		<-ctx.Done()
+		return false, fmt.Errorf("client rate limiter Wait returned an error: %w", ctx.Err())
+	}
+	err := applier.wait(context.Background(), "database cluster skali-db", blocking)
+	require.ErrorContains(t, err, "bundle: timed out waiting for database cluster skali-db: client rate limiter Wait returned an error")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = applier.wait(ctx, "database cluster skali-db", blocking)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotContains(t, err.Error(), "timed out")
 }
