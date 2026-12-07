@@ -83,6 +83,16 @@ func TestPlanRepairs(t *testing.T) {
 			deps:      deps(server, true),
 			wantIDs:   []string{"reconverge"},
 		},
+		"failed platform certificate retries issuance": {
+			diagnosis: repairDiagnosis(StateServer, server, "registry certificate"),
+			deps:      deps(server, false),
+			wantIDs:   []string{"retry-certificates"},
+		},
+		"failed bundle certificate retries issuance": {
+			diagnosis: repairDiagnosis(StateServer, server, "certificate skali-other-tls"),
+			deps:      deps(server, false),
+			wantIDs:   []string{"retry-certificates"},
+		},
 		"agent never reconverges": {
 			diagnosis: repairDiagnosis(StateAgent, agent, "k3s service"),
 			deps:      deps(agent, false),

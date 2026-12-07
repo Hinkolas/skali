@@ -82,6 +82,10 @@ type InitResult struct {
 	APIURL      string
 	RegistryURL string
 	LogPath     string
+	// Unresolved lists the platform domains with no DNS record from this
+	// host. Their certificates cannot be issued until they resolve, and
+	// deploys push to the registry's domain.
+	Unresolved []string
 }
 
 // Init initializes Skali on a joined cluster: it rebuilds the layout from
@@ -298,6 +302,7 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 		APIURL:      "https://" + opts.Endpoints.API + "/api",
 		RegistryURL: "https://" + opts.Endpoints.Registry,
 		LogPath:     log.path,
+		Unresolved:  unresolvedDomains(ctx, runner, opts.Endpoints.API, opts.Endpoints.Registry),
 	}, nil
 }
 

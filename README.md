@@ -159,7 +159,10 @@ installer refuses those hosts (see [known limitations](docs/limitations.md)). Cl
 and Docker-based local development. Point DNS at the server
 first: an A record for the platform domain (for example `skali.example.com`),
 one for the registry (`cr.skali.example.com`), and one per application
-domain.
+domain. Let's Encrypt issues the registry's certificate only once its record
+resolves, and deploys push there: `skali cluster init` warns about a domain
+that does not resolve yet, and `skali cluster diagnose` shows each platform
+certificate's state.
 
 ```sh
 curl -fsSL https://skali.dev/install.sh | sh

@@ -1242,7 +1242,8 @@ func executeActions(ctx context.Context, out io.Writer, api *client.Client,
 				if err != nil {
 					task.Fail()
 					_ = api.SetStepStatus(ctx, importStep.ID, "failed")
-					return failDeployment(ctx, api, opened, fmt.Errorf("import for %s failed: %w", action.Application, err))
+					return failDeployment(ctx, api, opened, fmt.Errorf("import for %s failed: %w", action.Application,
+						explainRegistryFailure(build.RegistryOf(action.PushRef), err)))
 				}
 				task.Done(upload.summary(result.Digest))
 				if err := api.SetStepStatus(ctx, importStep.ID, "succeeded"); err != nil {
@@ -1335,7 +1336,8 @@ func uploadAction(ctx context.Context, api *client.Client, tasks *clirender.Task
 	if err != nil {
 		task.Fail()
 		_ = api.SetStepStatus(ctx, step.ID, "failed")
-		return "", failDeployment(ctx, api, opened, fmt.Errorf("upload for %s failed: %w", action.Application, err))
+		return "", failDeployment(ctx, api, opened, fmt.Errorf("upload for %s failed: %w", action.Application,
+			explainRegistryFailure(registry, err)))
 	}
 	task.Done(upload.summary(result.Digest))
 	if err := api.SetStepStatus(ctx, step.ID, "succeeded"); err != nil {

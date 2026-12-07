@@ -35,7 +35,13 @@ the balancer connects from; enable PROXY protocol on the balancer for ports
 see visitors' addresses instead of the balancer's.
 
 `cluster status`, `diagnose`, and `repair` inspect health and recover scoped
-problems. `cluster addresses` declares addressing, `rebalance` reconciles
+problems. `diagnose` also reports the registry and platform domain
+certificates: one still being issued is a warning that shows the ACME
+challenge's state and whether the domain resolves from the host, and a
+failed issuance is a failure that `repair` retries right away instead of
+after cert-manager's backoff (up to 32 hours). Deploys push to the
+registry domain, so until its certificate is issued the upload fails with
+`tls: unrecognized name`. `cluster addresses` declares addressing, `rebalance` reconciles
 placement, and `tier` applies available database availability. Read their individual
 entries for prerequisites and flags. `cluster reset-password` is controller-side account
 recovery; `cluster uninstall` removes the selected scope after confirmation.

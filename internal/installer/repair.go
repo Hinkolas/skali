@@ -265,6 +265,23 @@ func PlanRepairs(diag *Diagnosis, deps RepairDeps) (actions []RepairAction, refu
 		}
 	}
 
+	if role == layout.RoleServer && (failed[platformCertificateChecks["skali-registry-tls"]] ||
+		failed[platformCertificateChecks["skalid-tls"]] || failedCertificate(failed)) {
+		actions = append(actions, RepairAction{
+			ID:    "retry-certificates",
+			Title: "Retry failed platform certificates",
+			Confirm: "Ask cert-manager to issue the failed skali-system certificates again now, " +
+				"as cmctl renew does, instead of after its backoff. Continue? [y/N] ",
+			Run: func(ctx context.Context) error {
+				client, err := KubeClient(ctx, deps.Runner)
+				if err != nil {
+					return err
+				}
+				return retryPlatformCertificates(ctx, client, progress)
+			},
+		})
+	}
+
 	if role == layout.RoleServer &&
 		(needsConverge || failed["bootstrap database"] || failed["managed registry"] || failed["skalid"]) {
 		actions = append(actions, RepairAction{
@@ -306,4 +323,15 @@ func repairReconverge(ctx context.Context, runner host.Runner, record *Record, p
 	}
 	progress.Done("")
 	return bundle.StampHash(ctx, client, profile)
+}
+
+// failedCertificate reports a failed check for any other skali-system
+// certificate.
+func failedCertificate(failed map[string]bool) bool {
+	for name := range failed {
+		if strings.HasPrefix(name, "certificate ") {
+			return true
+		}
+	}
+	return false
 }
