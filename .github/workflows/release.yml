@@ -58,6 +58,10 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Release the tag that was pushed. A stable tag usually lands on the
+          # commit its last release candidate already carries, and left to
+          # itself GoReleaser picks the candidate's tag from that commit.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
 
       - name: Verify published release metadata
         env:
