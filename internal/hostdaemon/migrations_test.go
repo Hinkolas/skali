@@ -207,3 +207,143 @@ func TestMigrationFailureOnlyStopsItsOwnAttempt(t *testing.T) {
 	require.NoError(t, recordFailure(current, id, failure))
 	require.Equal(t, clusterstate.OperationFailed, current.Operations[id].Phase)
 }
+
+func TestRegistryReleasePlan(t *testing.T) {
+	_, s := migrationStore(t)
+	r := s.Revisions[s.ConvergedRevision]
+	for _, test := range []struct {
+		version, backend string
+		want             int
+	}{
+		{"v0.1.4", "", 0},
+		{"v0.1.5-rc.1", "", 5},
+		{"v0.4.0", layout.RegistryFilesystem, 5},
+		{"v0.4.0", layout.RegistryS3, 0},
+	} {
+		r.Platform.RegistryBackend = test.backend
+		s.Revisions[r.ID] = r
+		plan, err := migrationPlan(s, test.version, platformMigrations())
+		require.NoError(t, err)
+		require.Len(t, plan, test.want)
+		for _, task := range plan {
+			require.Equal(t, clusterstate.RegistryReleaseMigration, task.ID)
+		}
+	}
+}
+
+// Exercise the real release planner, claims, storage CAS and checkpoints.
+// Substitute only the external Kubernetes, registry and object store I/O.
+func TestRegistryReleaseSurvivesInterruptions(t *testing.T) {
+	t.Run("checkpoint after cutover", func(t *testing.T) { testRegistryRelease(t, false) })
+	t.Run("leader stops before checkpoint", func(t *testing.T) { testRegistryRelease(t, true) })
+}
+
+func testRegistryRelease(t *testing.T, stopAfterCommit bool) {
+	t.Helper()
+	ctx := t.Context()
+	store, seed := migrationStore(t)
+	id := seed.CurrentOperation
+	original := seed.TargetRevision
+	_, err := store.Update(ctx, func(s *clusterstate.State) error {
+		report := s.Updates.Coordinators["cp"]
+		report.RegistryMigration = true
+		s.Updates.Coordinators["cp"] = report
+		return nil
+	})
+	require.NoError(t, err)
+	catalog := platformMigrations()
+	calls := []string{}
+	var root string
+	var oldClaim clusterstate.RegistryClaim
+	handle := func(ctx context.Context, m migrationContext) error {
+		claim := clusterstate.RegistryClaim{OperationID: m.OperationID, Attempt: m.Attempt, Action: m.Action}
+		calls = append(calls, m.Action)
+		interrupted := false
+		_, err := m.Store.Update(ctx, func(s *clusterstate.State) error {
+			require.NoError(t, claim.Check(s))
+			now := time.Now()
+			switch m.Action {
+			case clusterstate.MigrationPrepare:
+				require.NoError(t, s.BeginRegistryRelease(claim, "cp", "install", "pvc", now))
+				root = s.RegistryMigration.ID
+				require.NotEmpty(t, root)
+				require.Error(t, s.BeginRegistryMigration("cp", "pvc", now))
+			case clusterstate.MigrationRun:
+				require.Equal(t, root, s.RegistryMigration.ID)
+				require.Error(t, s.AdvanceRegistryMigration(root, clusterstate.RegistryAborting, now))
+				switch s.RegistryMigration.Phase {
+				case clusterstate.RegistryPreparing:
+					oldClaim = claim
+					require.NoError(t, s.AdvanceRegistryRelease(claim, root, clusterstate.RegistryCopying, now))
+					interrupted = true
+				case clusterstate.RegistryCopying:
+					require.ErrorIs(t, s.AdvanceRegistryRelease(oldClaim, root, clusterstate.RegistryCommitted, now), context.Canceled)
+					require.NoError(t, s.AdvanceRegistryRelease(claim, root, clusterstate.RegistryCommitted, now))
+					interrupted = stopAfterCommit
+				case clusterstate.RegistryCommitted:
+					require.Error(t, s.AdvanceRegistryRelease(claim, root, clusterstate.RegistryCopying, now))
+				default:
+					t.Fatalf("unexpected phase %s", s.RegistryMigration.Phase)
+				}
+			case clusterstate.MigrationVerify:
+				require.NoError(t, s.AdvanceRegistryRelease(claim, root, clusterstate.RegistryComplete, now))
+			case clusterstate.MigrationCleanup:
+				require.Equal(t, clusterstate.OperationVerifying, s.Operations[id].Phase)
+			}
+			return nil
+		})
+		if err == nil && interrupted {
+			return errors.New("interrupted")
+		}
+		return err
+	}
+	catalog[0].Preflight, catalog[0].Prepare, catalog[0].Run, catalog[0].Verify, catalog[0].Cleanup = handle, handle, handle, handle, handle
+	run := func() error {
+		s, err := store.Load(ctx)
+		require.NoError(t, err)
+		return (&CoordinatorDaemon{}).runMigrations(ctx, store, s, catalog)
+	}
+	interruptions := []string{clusterstate.RegistryCopying}
+	if stopAfterCommit {
+		interruptions = append(interruptions, clusterstate.RegistryCommitted)
+	}
+	for _, phase := range interruptions {
+		failure := run()
+		require.ErrorContains(t, failure, "interrupted")
+		failed, err := store.Update(ctx, func(s *clusterstate.State) error { return recordFailure(s, id, failure) })
+		require.NoError(t, err)
+		require.Equal(t, phase, failed.RegistryMigration.Phase)
+		require.Equal(t, "v0.1.0", failed.Revisions[failed.ConvergedRevision].Platform.Version)
+		require.Equal(t, version.Version, failed.Revisions[failed.TargetRevision].Platform.Version)
+		require.Equal(t, "cp", failed.Revisions[original].Platform.RegistryNode)
+		if phase == clusterstate.RegistryCommitted {
+			require.Equal(t, layout.RegistryS3, failed.Platform.RegistryBackend)
+			require.Equal(t, original, failed.Revisions[failed.TargetRevision].Parent)
+			require.Equal(t, failed.TargetRevision, failed.CandidateRevision)
+		}
+		_, _, err = clusterstate.FreezeCandidate(failed, false, time.Now())
+		require.Error(t, err)
+		_, err = store.Update(ctx, func(s *clusterstate.State) error {
+			resumed, err := clusterstate.ResumeRelease(s, time.Now())
+			require.Equal(t, id, resumed.ID)
+			return err
+		})
+		require.NoError(t, err)
+	}
+	require.NoError(t, run())
+	_, err = store.Update(ctx, func(s *clusterstate.State) error { return clusterstate.AdvancePlatform(s, true, "", time.Now()) })
+	require.NoError(t, err)
+	require.NoError(t, run())
+	final, err := store.Update(ctx, func(s *clusterstate.State) error { return clusterstate.CompleteOperation(s, time.Now()) })
+	require.NoError(t, err)
+	require.Equal(t, layout.RegistryS3, final.Platform.RegistryBackend)
+	require.Equal(t, version.Version, final.Platform.Version)
+	require.Equal(t, root, final.RegistryMigration.ID)
+	require.Equal(t, version.Version, final.ReleaseWork.Applied[clusterstate.RegistryReleaseMigration])
+	expected := []string{"preflight", "prepare", "run", "run"}
+	if stopAfterCommit {
+		expected = append(expected, "run")
+	}
+	require.Equal(t, append(expected, "verify", "cleanup"), calls)
+	require.NoError(t, final.AdvanceRegistryMigration(root, clusterstate.RegistryRetired, time.Now()))
+}

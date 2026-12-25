@@ -77,6 +77,9 @@ func RequestRelease(state *State, target string, now time.Time) (Operation, erro
 	if err != nil {
 		return Operation{}, err
 	}
+	if err := checkRegistryRelease(from, target); err != nil {
+		return Operation{}, err
+	}
 	if from.Platform.Version != "" && version.Older(target, from.Platform.Version) {
 		return Operation{}, fmt.Errorf("cannot downgrade cluster from %s to %s", from.Platform.Version, target)
 	}
@@ -137,7 +140,11 @@ func ResumeRelease(state *State, now time.Time) (Operation, error) {
 			}
 		}
 	}
-	_, resumed, err := FreezeCandidate(state, op.RebalanceWorkloads, now)
+	// Only the owning release can resume while the registry is fenced.
+	if err := state.CheckRegistryIdle(); err != nil && (state.RegistryMigration.OperationID != op.ID || !state.ReleaseWork.Pending(op.ID)) {
+		return Operation{}, err
+	}
+	_, resumed, err := freezeCandidate(state, op.RebalanceWorkloads, now)
 	if err != nil {
 		return Operation{}, err
 	}

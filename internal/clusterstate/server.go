@@ -315,6 +315,9 @@ func (c *Coordinator) poll(w http.ResponseWriter, r *http.Request) {
 		TargetRevision:    state.TargetRevision, CandidateRevision: state.CandidateRevision,
 		OperationID: state.CurrentOperation, RetryAfter: 5 * time.Second,
 	}
+	if m := state.RegistryMigration; m.OperationID != "" && (m.Phase == RegistryComplete || m.Phase == RegistryRetired) {
+		response.RegistryMigrationID = m.ID
+	}
 	if operation, ok := state.Operations[state.CurrentOperation]; ok {
 		response.OperationPhase = operation.Phase
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/Hinkolas/skali/internal/layout"
 	"github.com/Hinkolas/skali/internal/platform"
 	"github.com/Hinkolas/skali/internal/registrytoken"
+	"github.com/Hinkolas/skali/internal/version"
 )
 
 const (
@@ -40,6 +41,7 @@ type migration struct {
 	source, target *bundle.Objects
 	profile        bundle.Profile
 	storageNodes   int
+	claim          *clusterstate.RegistryClaim
 }
 
 // Run executes on the server that holds the installation record. The
@@ -88,7 +90,13 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 	if err != nil {
 		return err
 	}
+	if state.CurrentOperation != "" {
+		return errors.New("a cluster operation is active, resume the software update instead of starting a separate registry migration")
+	}
 	m.journal = state.RegistryMigration
+	if err := state.CheckRegistryIdle(); err != nil && m.journal.OperationID != "" {
+		return err
+	}
 	record, err := installer.InClusterRecord(ctx, m.Client)
 	if err != nil {
 		return err
@@ -203,20 +211,24 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 	if err := m.renderTarget(ctx, record); err != nil {
 		return err
 	}
+	if err := m.copyAndCommit(ctx); err != nil {
+		return err
+	}
+	return m.finish(ctx)
+}
+
+func (m *migration) copyAndCommit(ctx context.Context) error {
 	if err := m.transfer(ctx); err != nil {
 		return err
 	}
-	uid, err = m.sourceClaim(ctx)
+	uid, err := m.sourceClaim(ctx)
 	if err != nil {
 		return err
 	}
 	if uid != m.journal.ClaimUID {
 		return errors.New("source claim was replaced during verification")
 	}
-	if err := m.advance(ctx, clusterstate.RegistryCommitted); err != nil {
-		return err
-	}
-	return m.finish(ctx)
+	return m.advance(ctx, clusterstate.RegistryCommitted)
 }
 
 func (m *migration) renderTarget(ctx context.Context, r *installer.Record) error {
@@ -227,6 +239,10 @@ func (m *migration) renderTarget(ctx context.Context, r *installer.Record) error
 	if err != nil {
 		return err
 	}
+	if m.claim != nil {
+		// The installed skalid may predate the reserved bucket controller.
+		p.SkalidImage, p.SkalidImageID = version.PublishedSkalidImage(version.Version), ""
+	}
 	m.storageNodes = live.Topology().Capable[layout.CapabilityObjectStorage]
 	m.profile = p
 	m.target, err = bundle.Render(p)
@@ -234,7 +250,12 @@ func (m *migration) renderTarget(ctx context.Context, r *installer.Record) error
 }
 
 func (m *migration) advance(ctx context.Context, phase string) error {
-	state, err := m.store.Update(ctx, func(s *clusterstate.State) error { return s.AdvanceRegistryMigration(m.journal.ID, phase, time.Now()) })
+	state, err := m.store.Update(ctx, func(s *clusterstate.State) error {
+		if m.claim != nil {
+			return s.AdvanceRegistryRelease(*m.claim, m.journal.ID, phase, time.Now())
+		}
+		return s.AdvanceRegistryMigration(m.journal.ID, phase, time.Now())
+	})
 	if err == nil {
 		m.journal = state.RegistryMigration
 		fmt.Fprintln(m.out, "Registry migration", phase)
@@ -246,9 +267,15 @@ func (m *migration) transfer(ctx context.Context) error {
 	if m.journal.Phase != clusterstate.RegistryPreparing && m.journal.Phase != clusterstate.RegistryCopying {
 		return errors.New("unknown migration phase")
 	}
-	fmt.Fprintln(m.out, "Checking registry storage and replication")
-	if err := m.controller(ctx, m.target); err != nil {
+	if err := m.report(ctx, "Checking registry capacity and replication."); err != nil {
 		return err
+	}
+	fmt.Fprintln(m.out, "Checking registry storage and replication")
+	// A release already started the target controller in its prepare step.
+	if m.claim == nil {
+		if err := m.controller(ctx, m.target); err != nil {
+			return err
+		}
 	}
 	if err := m.applier.WaitRegistryStorage(ctx); err != nil {
 		return err
@@ -278,6 +305,9 @@ func (m *migration) transfer(ctx context.Context) error {
 	}
 	// No unverified data is ever writable. Even if interrupted during the
 	// switch, restart with the original read-only mount and recheck all bytes.
+	if err := m.report(ctx, "Pausing registry writes and copying images to S3."); err != nil {
+		return err
+	}
 	fmt.Fprintln(m.out, "Pausing registry writes. Retry unfinished uploads after migration.")
 	start := time.Now()
 	if err := m.readOnly(ctx, m.source, layout.RegistryFilesystem, false); err != nil {
@@ -292,6 +322,9 @@ func (m *migration) transfer(ctx context.Context) error {
 	}
 	fmt.Fprintf(m.out, "Verified %d files (%d bytes) in %s\n", len(inv.hashes), inv.bytes, dst.prefix)
 	if err := m.capacity(ctx, false); err != nil {
+		return err
+	}
+	if err := m.report(ctx, "Checking images and layers through an isolated S3 registry. Writes remain paused."); err != nil {
 		return err
 	}
 	if err := m.previewPolicy(ctx); err != nil {
@@ -311,6 +344,9 @@ func (m *migration) transfer(ctx context.Context) error {
 	}
 	token := pullToken(signer)
 	if err := inv.verify(ctx, "http://"+address, token, false); err != nil {
+		return err
+	}
+	if err := m.report(ctx, "Checking node and public registry pulls. Writes remain paused."); err != nil {
 		return err
 	}
 	fmt.Fprintln(m.out, "Verified isolated registry. Checking read-only NodePort and HTTPS pulls.")
@@ -350,14 +386,24 @@ func (m *migration) finish(ctx context.Context) error {
 	if err := m.applier.WaitRegistryStorage(ctx); err != nil {
 		return err
 	}
+	if err := m.report(ctx, "Publishing the verified S3 registry and restoring writes."); err != nil {
+		return err
+	}
 	if err := m.applier.ApplyObjects(ctx, m.target.Record); err != nil {
 		return err
 	}
-	if err := m.saveLocal(ctx); err != nil {
-		return err
+	if m.claim == nil {
+		if err := m.saveLocal(ctx); err != nil {
+			return err
+		}
 	}
 	if err := m.serve(ctx, m.target); err != nil {
 		return err
+	}
+	if m.claim != nil {
+		// The normal rollout stamps the complete bundle. The release cleanup
+		// task removes the preview only after cluster verification.
+		return m.advance(ctx, clusterstate.RegistryComplete)
 	}
 	if err := m.cleanup(ctx); err != nil {
 		return err
@@ -370,6 +416,11 @@ func (m *migration) finish(ctx context.Context) error {
 
 func (m *migration) controller(ctx context.Context, objects *bundle.Objects) error {
 	for _, o := range objects.Skalid {
+		if m.claim != nil && o.GetKind() == "ClusterRole" && o.GetName() == "skalid" {
+			if err := m.applier.ApplyObjects(ctx, []unstructured.Unstructured{o}); err != nil {
+				return err
+			}
+		}
 		if o.GetKind() == "Deployment" && o.GetName() == "skalid" {
 			if err := m.applier.ApplyObjects(ctx, []unstructured.Unstructured{o}); err != nil {
 				return err

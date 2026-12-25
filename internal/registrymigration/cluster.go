@@ -137,7 +137,16 @@ func (m *migration) stream(ctx context.Context, dst bucket) (inventory, error) {
 		err := m.ExecStream(ctx, ns, pod, "registry", []string{"tar", "-C", "/var/lib/registry", "-cf", "-", "."}, kube.ExecStreamOptions{Stdout: w, Stderr: io.Discard})
 		w.CloseWithError(err)
 	}()
-	return copyTree(ctx, r, dst)
+	// Count only objects read back and verified, including on a retry.
+	// Limit journal writes even when a repository contains many tiny links.
+	var last time.Time
+	return copyTree(ctx, r, dst, func(n int, size int64) error {
+		if m.claim == nil || time.Since(last) < 5*time.Second {
+			return ctx.Err()
+		}
+		last = time.Now()
+		return m.report(ctx, fmt.Sprintf("Copying registry images to S3. Verified %d objects (%.1f MiB). Writes remain paused.", n, float64(size)/(1<<20)))
+	})
 }
 
 // Allow a full temporary copy on every storage disk. Actual replicas

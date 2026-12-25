@@ -11,6 +11,8 @@ import (
 	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/installer"
 	"github.com/Hinkolas/skali/internal/installer/host"
+	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/registrymigration"
 	"github.com/Hinkolas/skali/internal/version"
 )
 
@@ -20,9 +22,9 @@ import (
 type migrationHandler func(context.Context, migrationContext) error
 
 type migrationContext struct {
-	OperationID string
-	Store       *clusterstate.Store
-	Runner      host.Runner
+	OperationID, Attempt, Action string
+	Store                        *clusterstate.Store
+	Runner                       host.Runner
 }
 
 type platformMigration struct {
@@ -32,8 +34,21 @@ type platformMigration struct {
 }
 
 // Register in release order, including migrations from skipped releases.
-// The standalone registry command is not safe to invoke inside an update.
-func platformMigrations() []platformMigration { return nil }
+func platformMigrations() []platformMigration {
+	registry := func(ctx context.Context, m migrationContext) error {
+		return registrymigration.RunRelease(ctx, m.Store, m.Runner, clusterstate.RegistryClaim{
+			OperationID: m.OperationID, Attempt: m.Attempt, Action: m.Action,
+		})
+	}
+	return []platformMigration{{
+		ID: clusterstate.RegistryReleaseMigration, Title: "Move registry images to S3", Introduced: clusterstate.RegistryReleaseVersion,
+		Required: func(s *clusterstate.State) bool {
+			p := s.Revisions[s.ConvergedRevision].Platform
+			return p.Enabled && p.RegistryBackend != layout.RegistryS3
+		},
+		Preflight: registry, Prepare: registry, Run: registry, Verify: registry, Cleanup: registry,
+	}}
+}
 
 func (m platformMigration) handler(action string) migrationHandler {
 	switch action {
@@ -117,7 +132,13 @@ func (d *CoordinatorDaemon) runMigrations(ctx context.Context, store *clustersta
 	}
 	check := func(s *clusterstate.State) error {
 		active := s.Operations[id]
-		if s.CurrentOperation != id || active.TargetRevision != op.TargetRevision || active.Phase != op.Phase ||
+		// Commit replaces the immutable target with an S3 snapshot at
+		// the same release. Only that specific successor is admissible.
+		current := s.Revisions[active.TargetRevision]
+		cutover := s.RegistryMigration.OperationID == id && s.RegistryMigration.Phase == clusterstate.RegistryCommitted &&
+			current.Parent == op.TargetRevision && current.Platform.Version == target.Platform.Version &&
+			current.Platform.RegistryBackend == layout.RegistryS3 && s.TargetRevision == active.TargetRevision
+		if s.CurrentOperation != id || (active.TargetRevision != op.TargetRevision && !cutover) || active.Phase != op.Phase ||
 			s.Decommissioning || s.ReconciliationPaused || (op.Phase != clusterstate.OperationPlatform && op.Phase != clusterstate.OperationVerifying) {
 			return context.Canceled
 		}
@@ -202,7 +223,7 @@ func (d *CoordinatorDaemon) runMigrations(ctx context.Context, store *clustersta
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := handler(ctx, migrationContext{OperationID: id, Store: store, Runner: d.Runner}); err != nil {
+		if err := handler(ctx, migrationContext{OperationID: id, Attempt: attempt, Action: task.Action, Store: store, Runner: d.Runner}); err != nil {
 			return &migrationFailure{fmt.Errorf("%s (%s): %w", task.Title, task.Action, err), attempt}
 		}
 		state, err = store.Update(ctx, func(s *clusterstate.State) error {
@@ -233,6 +254,7 @@ func (d *CoordinatorDaemon) runMigrations(ctx context.Context, store *clustersta
 			return err
 		}
 		w = state.ReleaseWork
+		op = state.Operations[id]
 	}
 	return nil
 }

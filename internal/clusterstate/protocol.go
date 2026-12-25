@@ -73,14 +73,15 @@ type AgentAction struct {
 }
 
 type AgentPollResponse struct {
-	Action            AgentAction   `json:"action"`
-	Coordinators      []string      `json:"coordinators,omitempty"`
-	ConvergedRevision string        `json:"convergedRevision,omitempty"`
-	TargetRevision    string        `json:"targetRevision,omitempty"`
-	CandidateRevision string        `json:"candidateRevision,omitempty"`
-	OperationID       string        `json:"operationId,omitempty"`
-	OperationPhase    string        `json:"operationPhase,omitempty"`
-	RetryAfter        time.Duration `json:"retryAfter"`
+	RegistryMigrationID string        `json:"registryMigrationId,omitempty"`
+	Action              AgentAction   `json:"action"`
+	Coordinators        []string      `json:"coordinators,omitempty"`
+	ConvergedRevision   string        `json:"convergedRevision,omitempty"`
+	TargetRevision      string        `json:"targetRevision,omitempty"`
+	CandidateRevision   string        `json:"candidateRevision,omitempty"`
+	OperationID         string        `json:"operationId,omitempty"`
+	OperationPhase      string        `json:"operationPhase,omitempty"`
+	RetryAfter          time.Duration `json:"retryAfter"`
 }
 
 type RenewRequest struct {

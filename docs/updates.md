@@ -25,8 +25,9 @@ readable. `--storage-driver`, `cluster storage-migrate`, `--vm`, and node
 configuration `vm` blocks are no longer accepted. There is no automatic
 migration of Longhorn volumes or managed macOS cluster VMs. These removed
 configurations must not upgrade to this release; use the previous release
-to export data and retire them explicitly. Linux local-storage upgrades
-keep their existing claims and registry placement.
+to export data and retire them explicitly. Application volumes keep their
+existing local claims. See
+[registry migration](#registry-migration-during-updates) for registry data.
 
 ## Normal operation
 
@@ -47,6 +48,11 @@ cluster scope before confirmation. `--yes` accepts that confirmation; it does
 not bypass administrator authorization, reauthentication, cluster health,
 deployment, or backup checks. Run with the same user's authenticated CLI
 configuration; using `sudo` may select root's separate configuration.
+
+**If the registry still uses a local volume**, review the
+[registry migration requirements](#registry-migration-during-updates)
+before accepting an update or enabling automatic updates. Registry writes
+pause while Skali moves images to S3.
 
 Before the confirmation the CLI also lists any bucket still published on the
 installation-wide S3 endpoint that older releases offered. Those buckets
@@ -118,8 +124,30 @@ leadership after changing data but before saving its checkpoint. Handlers
 must tolerate that replay and protect their own data writes. Completed
 migration IDs persist across releases and same-version repairs.
 
-This release provides the migration mechanism. Moving an existing registry
-to S3 still uses the [separate registry migration procedure](storage.md).
+### Registry migration during updates
+
+Starting with the v0.1.5 release line, a coordinated update moves a managed
+filesystem registry to the cluster's internal S3 bucket. This includes
+single-server clusters, automatic updates and same-version repairs.
+Clusters already using S3 skip the copy. A single storage host still has
+one copy of the data.
+
+Before updating, check the [storage and capacity requirements](storage.md#migrate-a-filesystem-registry).
+Apply any missing `object-storage` placement **before** starting the update.
+Older clients and servers may accept the update without checking placement.
+If you need to choose a maintenance window, turn off automatic updates first.
+
+The coordinator starts the target `skalid` image to provision the private
+bucket, pauses registry writes and verifies the copy and pull routes.
+Progress shows verified objects and bytes. A retry rechecks copied objects,
+so its count can restart. Once the coordinator commits S3, a retry can only
+finish the S3 rollout. The displayed release changes after final verification.
+
+If the update stops, fix the reported problem and choose **Retry** or repeat
+`skali cluster upgrade`. Leave the original volume and temporary resources
+in place. The standalone migration and abort commands cannot take over an
+active update. Skali removes the temporary registry after verification and
+keeps the original volume until [explicit source retirement](storage.md#retire-the-original-volume).
 
 ## Explicit controller recovery
 

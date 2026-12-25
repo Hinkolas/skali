@@ -24,17 +24,22 @@ const (
 // RegistryMigration is kept alongside state.json so a heartbeat from an
 // older coordinator cannot silently discard the migration lock.
 type RegistryMigration struct {
-	ID         string
-	Phase      string
-	Owner      string
-	SourceNode string
-	ClaimUID   string
+	OperationID    string `json:",omitempty"`
+	InstallationID string `json:",omitempty"`
+	ID             string
+	Phase          string
+	Owner          string
+	SourceNode     string
+	ClaimUID       string
 }
 
 func (s *State) CheckRegistryIdle() error {
 	switch s.RegistryMigration.Phase {
 	case "", RegistryAborted, RegistryComplete, RegistryRetired:
 		return nil
+	}
+	if s.RegistryMigration.OperationID != "" {
+		return fmt.Errorf("registry migration is %s during a software update, retry the cluster update to continue", s.RegistryMigration.Phase)
 	}
 	return fmt.Errorf("registry migration is %s on %s, resume with skali cluster migrate-registry --yes", s.RegistryMigration.Phase, s.RegistryMigration.Owner)
 }
@@ -44,8 +49,15 @@ func (s *State) BeginRegistryMigration(owner, uid string, now time.Time) error {
 		return err
 	}
 	rev, _ := s.Converged()
-	if s.Decommissioning || s.ReconciliationPaused || s.TargetRevision != "" || uid == "" || owner == "" || rev.Platform.RegistryNode == "" || rev.Platform.RegistryBackend == layout.RegistryS3 {
-		return errors.New("migration requires an idle cluster with a pinned filesystem registry")
+	if s.Decommissioning || s.ReconciliationPaused || s.TargetRevision != "" {
+		return ErrOperationActive
+	}
+	return s.beginRegistryMigration(rev, owner, uid, now)
+}
+
+func (s *State) beginRegistryMigration(rev Revision, owner, uid string, now time.Time) error {
+	if uid == "" || owner == "" || rev.Platform.RegistryNode == "" || rev.Platform.RegistryBackend == layout.RegistryS3 {
+		return errors.New("migration requires a pinned filesystem registry")
 	}
 	for _, node := range rev.Nodes {
 		if node.Role != layout.RoleServer {
@@ -67,6 +79,9 @@ func (s *State) BeginRegistryMigration(owner, uid string, now time.Time) error {
 // crash after this point can only finish the S3 rollout, never roll back.
 func (s *State) AdvanceRegistryMigration(id, phase string, now time.Time) error {
 	m := &s.RegistryMigration
+	if s.CurrentOperation != "" || (m.OperationID != "" && phase != RegistryRetired) {
+		return ErrOperationActive
+	}
 	if id == "" || m.ID != id {
 		return errors.New("registry migration changed")
 	}

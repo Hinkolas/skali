@@ -70,26 +70,32 @@ func TestCopyTree(t *testing.T) {
 		prefix + "_manifests/tags/latest/index/sha256/" + d[7:] + "/link": d,
 	}
 	dst := &memoryBucket{data: map[string][]byte{key: []byte(blob)}}
-	inv, err := copyTree(ctx, archive(t, files), dst)
+	var counts []int
+	inv, err := copyTree(ctx, archive(t, files), dst, func(n int, size int64) error {
+		counts = append(counts, n)
+		require.Positive(t, size)
+		return nil
+	})
+	require.Equal(t, []int{1, 2, 3, 4, 5}, counts)
 	require.NoError(t, err)
 	require.Equal(t, 4, dst.puts)
 	require.Len(t, dst.data, 5)
 	require.NotContains(t, dst.data, prefix+"_uploads/id/data")
 	require.ElementsMatch(t, []pull{{repo, "manifests", "latest", d}, {repo, "manifests", d, d}, {repo, "blobs", d, d}}, inv.pulls)
-	_, err = copyTree(ctx, archive(t, files), dst)
+	_, err = copyTree(ctx, archive(t, files), dst, nil)
 	require.NoError(t, err)
 	require.Equal(t, 4, dst.puts)
 	dst.data["foreign"] = nil
-	_, err = copyTree(ctx, archive(t, files), dst)
+	_, err = copyTree(ctx, archive(t, files), dst, nil)
 	require.ErrorContains(t, err, "inventory mismatch")
 	delete(dst.data, "foreign")
 	dst.data[key] = []byte("corrupt")
-	_, err = copyTree(ctx, archive(t, files), dst)
+	_, err = copyTree(ctx, archive(t, files), dst, nil)
 	require.ErrorContains(t, err, "SHA-256 mismatch")
 	files[key] = "corrupt"
-	_, err = copyTree(ctx, archive(t, files), dst)
+	_, err = copyTree(ctx, archive(t, files), dst, nil)
 	require.ErrorContains(t, err, "source blob digest mismatch")
-	_, err = copyTree(ctx, archive(t, map[string]string{tree + "../escape": "x"}), dst)
+	_, err = copyTree(ctx, archive(t, map[string]string{tree + "../escape": "x"}), dst, nil)
 	require.ErrorContains(t, err, "unexpected registry path")
 }
 

@@ -771,6 +771,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 				state.ReconciliationPaused || state.Decommissioning {
 				return context.Canceled
 			}
+			operation = state.Operations[id]
 			target = state.Revisions[operation.TargetRevision]
 		}
 		if target.Platform.Enabled {
@@ -1262,6 +1263,7 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 		// The published record moved with the converge; the leader's own
 		// file follows so status on this host reports the bundle it runs.
 		if local.Versions.Bundle != "" {
+			local.RegistryBackend, local.RegistryNode, local.RegistryMigrationID = record.RegistryBackend, record.RegistryNode, record.RegistryMigrationID
 			local.Versions.Bundle = want
 			local.Versions.Installer = want
 			if err := installer.SaveRecord(ctx, d.Runner, local); err != nil {

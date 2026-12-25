@@ -39,6 +39,10 @@ func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan
 	if err := state.CheckRegistryIdle(); err != nil {
 		return Plan{}, Operation{}, err
 	}
+	return freezeCandidate(state, rebalanceWorkloads, now)
+}
+
+func freezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan, Operation, error) {
 	if state.CurrentOperation != "" {
 		operation, ok := state.Operations[state.CurrentOperation]
 		if !ok {
@@ -524,6 +528,9 @@ func RequestPlatformVersion(state *State, target string, now time.Time) (Plan, O
 	}
 	converged, err := state.Converged()
 	if err != nil {
+		return Plan{}, Operation{}, err
+	}
+	if err := checkRegistryRelease(converged, target); err != nil {
 		return Plan{}, Operation{}, err
 	}
 	if converged.Platform.Version != "" && !version.Older(converged.Platform.Version, target) {

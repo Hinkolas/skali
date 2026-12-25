@@ -71,7 +71,7 @@ func digest(r io.Reader) (string, error) {
 
 // Stream directly from the read-only mount. No extraction, local disk
 // staging, ETag assumptions or repository enumeration via the catalog.
-func copyTree(ctx context.Context, archive io.Reader, dst destination) (inventory, error) {
+func copyTree(ctx context.Context, archive io.Reader, dst destination, verified func(int, int64) error) (inventory, error) {
 	inv := inventory{hashes: map[string]string{}}
 	existing, err := dst.list(ctx)
 	if err != nil {
@@ -101,6 +101,11 @@ func copyTree(ctx context.Context, archive io.Reader, dst destination) (inventor
 		}
 		if err := inv.copyFile(ctx, dst, existing, key, tr, hdr.Size); err != nil {
 			return inv, fmt.Errorf("copy %s: %w", key, err)
+		}
+		if verified != nil {
+			if err := verified(len(inv.hashes), inv.bytes); err != nil {
+				return inv, err
+			}
 		}
 	}
 	// The remote tar process must have exited successfully before verification.

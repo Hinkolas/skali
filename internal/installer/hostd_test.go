@@ -146,3 +146,23 @@ func TestCancelledEnrollmentCleanupRetainsHostdAndRetiresStateLast(t *testing.T)
 	}
 	require.True(t, found)
 }
+
+func TestRegistryReleaseUpdatesInstallationCacheAfterHandoff(t *testing.T) {
+	ctx := t.Context()
+	r := linuxHost()
+	record := liveProfileRecord()
+	record.Version, record.Management = RecordVersionReconciled, ManagementReconciled
+	record.Coordinator = &CoordinatorRecord{LastHeartbeatAt: time.Now()}
+	record.RegistryNode = record.Node.Name
+	require.NoError(t, SaveRecord(ctx, r, record))
+	response := clusterstate.AgentPollResponse{RegistryMigrationID: "f5f2ea0f-1a9f-420e-9018-d7fb014c6048"}
+	require.NoError(t, CacheCoordinatorState(ctx, r, response))
+	current, err := LoadRecord(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, layout.RegistryS3, current.RegistryBackend)
+	require.Empty(t, current.RegistryNode)
+	require.Equal(t, response.RegistryMigrationID, current.RegistryMigrationID)
+	writes := len(r.Writes)
+	require.NoError(t, CacheCoordinatorState(ctx, r, response))
+	require.Equal(t, writes, len(r.Writes))
+}
