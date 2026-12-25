@@ -420,3 +420,22 @@ func TestDiagnoseWarnsOnUnusedPrivateNetwork(t *testing.T) {
 	require.Contains(t, addresses.Detail, "the private network 10.0.1.2 (enp7s0) carries no cluster traffic")
 	require.Zero(t, diagnosis.Fails(), "an unused private network is advice, not a failure")
 }
+
+func TestDiagnoseRegistryWaitingForStorage(t *testing.T) {
+	t.Parallel()
+	fake := diagnoseHost(t)
+	record, err := LoadRecord(t.Context(), fake)
+	require.NoError(t, err)
+	record.RegistryBackend = layout.RegistryS3
+	require.NoError(t, SaveRecord(t.Context(), fake, record))
+	client := diagnoseClient(
+		[]runtime.Object{liveProfileNode(), healthyDeployment("skalid")},
+		cnpgCluster(1, 1, "Cluster in healthy state"),
+	)
+	diagnosis, err := Diagnose(t.Context(), fake, DiagnoseOptions{Client: client})
+	require.NoError(t, err)
+	check := findCheck(t, diagnosis, "registry storage")
+	require.Equal(t, SeverityFail, check.Severity)
+	require.Contains(t, check.Detail, "waiting for skalid")
+	require.Equal(t, "healthy", findCheck(t, diagnosis, "skalid").Detail)
+}

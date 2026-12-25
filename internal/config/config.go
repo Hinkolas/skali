@@ -151,6 +151,7 @@ type API struct {
 	// registry).
 	RegistryTokenKey string `env:"SKALI_REGISTRY_TOKEN_KEY,default="`
 
+	RegistryS3 bool `env:"SKALI_REGISTRY_S3,default=false"`
 	// RegistryNodeSecret is the shared credential containerd presents (as
 	// user skali-node) when nodes pull from the managed registry; it earns
 	// pull-only tokens. Empty rejects the node user.

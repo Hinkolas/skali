@@ -91,3 +91,14 @@ func requireOnlyS3Port(t *testing.T, policy *networkingv1.NetworkPolicy) {
 		require.EqualValues(t, S3Port, rule.Ports[0].Port.IntValue())
 	}
 }
+
+func TestRenderS3AccessPolicyRegistry(t *testing.T) {
+	t.Parallel()
+	policy := RenderS3AccessPolicy("skali-platform", platform.AccessPeers{Registry: true})
+	require.Len(t, policy.Spec.Ingress, 1)
+	peers := policy.Spec.Ingress[0].From
+	require.Len(t, peers, 3)
+	require.Equal(t, map[string]string{"kubernetes.io/metadata.name": bundle.Namespace}, peers[2].NamespaceSelector.MatchLabels)
+	require.Equal(t, map[string]string{"app.kubernetes.io/name": "skali-registry"}, peers[2].PodSelector.MatchLabels)
+	requireOnlyS3Port(t, policy)
+}

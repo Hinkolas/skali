@@ -3,9 +3,8 @@
 // Postgres cluster, the managed registry, and skalid, plus
 // the ordered apply engine over server-side apply under the installer
 // field manager. The local `skali dev` installation and the production
-// installer share these definitions; only the profile differs. skalid
-// itself never touches these resources (it cannot reconcile or delete what
-// it needs to run).
+// installer share these definitions. For an S3 registry, skalid publishes
+// the storage credentials and rolls the registry via one pod annotation.
 package bundle
 
 import (
@@ -18,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -27,6 +27,8 @@ import (
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
 	"github.com/Hinkolas/skali/internal/manifest"
+	"github.com/Hinkolas/skali/internal/platform"
+	"github.com/Hinkolas/skali/internal/registrys3"
 	"github.com/Hinkolas/skali/internal/registrytoken"
 )
 
@@ -227,6 +229,7 @@ type Production struct {
 	// volumes (Kubernetes quantities, for example 10Gi).
 	DatabaseStorage string
 	RegistryStorage string
+	RegistryBackend string
 	// RegistryNode pins the installer-owned local-path volume after the
 	// first reconciled initialization. Empty retains legacy
 	// capability-only placement.
@@ -254,6 +257,9 @@ type Production struct {
 }
 
 func (p *Production) validate() error {
+	if err := layout.ValidateRegistryBackend(p.RegistryBackend); err != nil {
+		return err
+	}
 	switch {
 	case p.IngressHost == "":
 		return errors.New("bundle: production profile: ingress host is required")
@@ -273,7 +279,11 @@ func (p *Production) validate() error {
 		return errors.New("bundle: production profile: database tier is required")
 	case p.DatabaseStorage == "":
 		return errors.New("bundle: production profile: database storage size is required")
-	case p.RegistryStorage == "":
+	case p.RegistryBackend == layout.RegistryS3 && (!slices.Contains(p.Capabilities, layout.CapabilityObjectStorage) || !slices.Contains(p.Capabilities, layout.CapabilityRegistry)):
+		return errors.New("bundle: S3 registry requires object-storage and registry capabilities")
+	case p.RegistryBackend == layout.RegistryS3 && p.RegistryNode != "":
+		return errors.New("bundle: S3 registry cannot have a local data node")
+	case p.RegistryBackend != layout.RegistryS3 && p.RegistryStorage == "":
 		return errors.New("bundle: production profile: registry storage size is required")
 	case p.InstallationRecord == "":
 		return errors.New("bundle: production profile: installation record is required")
@@ -355,9 +365,27 @@ func stageSources(profile Profile) []string {
 	}
 }
 
+// ValidateBootstrapImage rejects a circular dependency on the registry
+// whose storage skalid must provision, including explicit registry ports.
+func ValidateBootstrapImage(image, registryDomain string) error {
+	host, _, qualified := strings.Cut(image, "/")
+	if qualified {
+		host, _, _ = strings.Cut(host, ":")
+		if strings.EqualFold(host, RegistryInternalHost) || strings.EqualFold(host, registryDomain) {
+			return errors.New("bundle: skalid must be pullable before the managed registry starts")
+		}
+	}
+	return nil
+}
+
 // Render produces every skali-owned bundle object for the profile.
 func Render(profile Profile) (*Objects, error) {
 	if profile.Production != nil {
+		if profile.Production.RegistryBackend == layout.RegistryS3 {
+			if err := ValidateBootstrapImage(profile.SkalidImage, profile.Production.RegistryDomain); err != nil {
+				return nil, err
+			}
+		}
 		if err := profile.Production.validate(); err != nil {
 			return nil, err
 		}
@@ -739,6 +767,48 @@ func registryYAML(profile Profile) string {
 		tokenPrefix = registryTokenSecretYAML(production)
 		ingressSuffix = registryIngressYAML(production)
 	}
+	claim := fmt.Sprintf(`---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: skali-registry-data
+  namespace: %s
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: %s
+`, Namespace, storage)
+	backend := `      filesystem:
+        rootdirectory: /var/lib/registry`
+	mount := `            - name: data
+              mountPath: /var/lib/registry
+`
+	volume := `        - name: data
+          persistentVolumeClaim:
+            claimName: skali-registry-data
+`
+	strategy := "Recreate"
+	extra := ""
+	if profile.Production != nil && profile.Production.RegistryBackend == layout.RegistryS3 {
+		claim, mount, volume = "", "", ""
+		strategy = "RollingUpdate"
+		backend = fmt.Sprintf(`      s3:
+        region: %s
+        regionendpoint: %s
+        forcepathstyle: true
+        secure: false
+        bucket: %s
+      redirect:
+        disable: true`, registrys3.Region, platform.InternalS3Endpoint(), registrys3.Bucket)
+		extra = `          readinessProbe:
+            tcpSocket:
+              port: 5000
+            periodSeconds: 2
+          envFrom:
+            - secretRef:
+                name: ` + registrys3.Secret + "\n"
+	}
 	return tokenPrefix + fmt.Sprintf(`apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -748,24 +818,12 @@ data:
   config.yml: |
     version: 0.1
     storage:
-      filesystem:
-        rootdirectory: /var/lib/registry
+%[10]s
       delete:
         enabled: true
     http:
       addr: :5000%[6]s
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: skali-registry-data
-  namespace: %[1]s
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: %[4]s
----
+%[4]s---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -774,7 +832,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate
+    type: %[11]s
   selector:
     matchLabels:
       app.kubernetes.io/name: skali-registry
@@ -789,16 +847,11 @@ spec:
           image: %[2]s
           ports:
             - containerPort: 5000
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/registry
-            - name: config
+%[12]s          volumeMounts:
+%[13]s            - name: config
               mountPath: /etc/distribution%[7]s
       volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: skali-registry-data
-        - name: config
+%[14]s        - name: config
           configMap:
             name: skali-registry-config%[8]s
 ---
@@ -815,8 +868,8 @@ spec:
     - port: 5000
       targetPort: 5000
       nodePort: %[3]d
-`, Namespace, RegistryImage, RegistryNodePort, storage, nodeSelector,
-		authConfig, certMount, certVolume, layout.PriorityClassCritical) + ingressSuffix
+`, Namespace, RegistryImage, RegistryNodePort, claim, nodeSelector,
+		authConfig, certMount, certVolume, layout.PriorityClassCritical, backend, strategy, extra, mount, volume) + ingressSuffix
 }
 
 // registryTokenSecretYAML renders the token trust material: skalid reads
@@ -1082,6 +1135,9 @@ func skalidYAML(profile Profile) string {
 			"\n            - name: SKALI_REGISTRY_NODE_SECRET\n              valueFrom:\n                secretKeyRef:\n                  name: skali-registry-token\n                  key: node-secret"
 		capabilitiesEnv += "\n            - name: SKALI_MANAGED_CLUSTER\n              value: \"true\"" +
 			"\n            - name: SKALI_CERT_MANAGER\n              value: \"true\""
+		if production.RegistryBackend == layout.RegistryS3 {
+			capabilitiesEnv += "\n            - name: SKALI_REGISTRY_S3\n              value: \"true\""
+		}
 		if len(production.PlatformPreference) > 0 {
 			// Ordered on purpose: the first preferred platform an
 			// application supports wins its single-arch build.

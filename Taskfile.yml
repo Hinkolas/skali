@@ -245,12 +245,12 @@ tasks:
           LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
 
   test:live:substrate:registry:
-    desc: Exercise two authenticated registry replicas on a private SeaweedFS bucket
+    desc: Verify registry S3 bootstrap, credential rotation and two replicas sharing a bucket
     cmds:
       - task: _test:live
         vars:
           PACKAGES: './internal/substrate'
-          RUN: '^TestLiveBucketContracts$/^RegistryS3$'
+          RUN: '^TestLiveRegistryStorage$|^TestLiveBucketContracts$/^RegistryS3$'
           LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
 
   test:live:substrate:observation:

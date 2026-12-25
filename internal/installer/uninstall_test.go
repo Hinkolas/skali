@@ -110,10 +110,11 @@ func TestUninstallBundleStopsReconcilerBeforeDeletingProjects(t *testing.T) {
 	)
 	client := &kube.Client{Clientset: clientset}
 	runner := &host.Fake{}
-	record := &Record{Versions: Versions{Bundle: "installed"}}
+	record := &Record{Versions: Versions{Bundle: "installed"}, RegistryBackend: layout.RegistryS3}
 
 	require.NoError(t, UninstallBundle(ctx, runner, client, record, &recordingProgress{}))
 	require.Empty(t, record.Versions.Bundle)
+	require.Empty(t, record.RegistryBackend)
 
 	actions := clientset.Actions()
 	revoke := actionIndex(actions, func(action k8stesting.Action) bool {

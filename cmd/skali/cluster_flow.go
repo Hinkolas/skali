@@ -116,7 +116,7 @@ func runInteractiveFreshFlowMode(ctx context.Context, out *os.File, seedOnly boo
 		return nil
 	}
 	fmt.Fprintln(out)
-	return runInteractiveInit(ctx, out, reader, record, nil, nil, nil)
+	return runInteractiveInit(ctx, out, reader, record, nil, nil, nil, "")
 }
 
 // runInteractiveJoinFlow enrolls this host into an existing cluster in
@@ -261,9 +261,10 @@ func promptCapabilities(ctx context.Context, out *os.File, reader *bufio.Reader)
 // that point).
 func runInteractiveInit(ctx context.Context, out *os.File, reader *bufio.Reader,
 	record *installer.Record, asserted *layout.Layout, platformPreference []string,
-	edge *installer.EdgeConfig) error {
+	edge *installer.EdgeConfig, registryBackend string) error {
 	opts := installer.InitOptions{
-		Out: out, Layout: asserted,
+		RegistryBackend: registryBackend,
+		Out:             out, Layout: asserted,
 		PlatformPreference: platformPreference,
 		Edge:               edge,
 	}
@@ -310,13 +311,14 @@ func runInteractiveInit(ctx context.Context, out *os.File, reader *bufio.Reader,
 		progress.Abort()
 		return err
 	}
-	prepared, err := prepareReconciledInit(ctx, record, progress)
+	prepared, err := prepareReconciledInit(ctx, record, progress, opts.RegistryBackend)
 	if err != nil {
 		progress.Abort()
 		return err
 	}
 	if prepared != nil {
 		opts.RegistryNode = prepared.RegistryNode
+		opts.RegistryBackend = prepared.RegistryBackend
 	}
 	result, err := installer.Init(ctx, runner(), record, opts)
 	if err != nil {

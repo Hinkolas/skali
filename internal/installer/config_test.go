@@ -164,6 +164,11 @@ skalid:
 
 	_, err = ParseInitConfig([]byte(base + "storage:\n  driver: zfs\n"))
 	require.ErrorContains(t, err, "storage.driver must be local")
+	config, err = ParseInitConfig([]byte(base + "storage:\n  registry: s3\n"))
+	require.NoError(t, err)
+	require.Equal(t, "s3", config.Storage.Registry)
+	_, err = ParseInitConfig([]byte(base + "storage:\n  registry: unknown\n"))
+	require.ErrorContains(t, err, "storage.registry")
 }
 
 func TestParseInitConfigPlatformPreference(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +23,8 @@ import (
 	kt "k8s.io/client-go/testing"
 
 	"github.com/Hinkolas/skali/internal/kube"
+	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/registrys3"
 )
 
 // An upgrade renders skali-bootstrap-user with the new skalid image; the
@@ -166,4 +169,19 @@ func TestWaitNamesWhatTimedOut(t *testing.T) {
 	err = applier.wait(ctx, "database cluster skali-db", blocking)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotContains(t, err.Error(), "timed out")
+}
+
+func TestInterruptedRegistryInitRefusesBackendSwitch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		storage          runtime.Object
+		original, change string
+	}{
+		{&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "skali-registry-data", Namespace: Namespace}}, "", layout.RegistryS3},
+		{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: registrys3.Secret, Namespace: Namespace}}, layout.RegistryS3, layout.RegistryFilesystem},
+	} {
+		a := Applier{Client: &kube.Client{Clientset: k8sfake.NewSimpleClientset(tc.storage)}}
+		require.NoError(t, a.checkRegistryBackend(t.Context(), tc.original))
+		require.ErrorContains(t, a.checkRegistryBackend(t.Context(), tc.change), "already exist")
+	}
 }

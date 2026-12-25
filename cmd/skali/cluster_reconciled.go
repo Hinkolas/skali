@@ -503,9 +503,10 @@ func reconciledClusterStore(ctx context.Context) (*clusterstate.Store, *installe
 }
 
 type reconciledInitOperation struct {
-	Store        *clusterstate.Store
-	OperationID  string
-	RegistryNode string
+	Store           *clusterstate.Store
+	OperationID     string
+	RegistryNode    string
+	RegistryBackend string
 }
 
 func stageReconciledLayout(ctx context.Context, record *installer.Record,
@@ -530,7 +531,7 @@ func stageReconciledLayout(ctx context.Context, record *installer.Record,
 // first, then intentionally waits for the CLI to collect the one-time
 // admin credentials.
 func prepareReconciledInit(ctx context.Context, record *installer.Record,
-	progress *taskProgress) (*reconciledInitOperation, error) {
+	progress *taskProgress, requested string) (*reconciledInitOperation, error) {
 	if record == nil || !record.Reconciled() {
 		return nil, nil
 	}
@@ -550,6 +551,9 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 		operation := state.Operations[state.CurrentOperation]
 		target := state.Revisions[operation.TargetRevision]
 		if target.Platform.Enabled {
+			if _, err := layout.ResolveRegistryBackend(requested, target.Platform.RegistryBackend, true); err != nil {
+				return nil, err
+			}
 			registryNode, err := registryNodeName(target)
 			if err != nil {
 				return nil, err
@@ -567,7 +571,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 				return nil, err
 			}
 			return &reconciledInitOperation{
-				Store: store, OperationID: operation.ID, RegistryNode: registryNode,
+				Store: store, OperationID: operation.ID, RegistryNode: registryNode, RegistryBackend: target.Platform.RegistryBackend,
 			}, nil
 		}
 		fmt.Fprintf(os.Stdout, "waiting for active topology operation %s before initialization\n",
@@ -579,7 +583,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 
 	var operation clusterstate.Operation
 	var plan clusterstate.Plan
-	var registryNode string
+	var registryNode, registryBackend string
 	state, err := store.Update(ctx, func(state *clusterstate.State) error {
 		candidate, err := state.Candidate()
 		if err != nil {
@@ -592,37 +596,35 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 		if versionpkg.IsRelease(versionpkg.Version) && candidate.Platform.Version == "" {
 			wantVersion = versionpkg.Version
 		}
-		if !candidate.Platform.Enabled || candidate.Platform.RegistryNode == "" || wantVersion != "" {
-			_, err = state.EditCandidate(time.Now(),
-				func(nodes map[string]clusterstate.RevisionNode,
-					platform *clusterstate.PlatformState) error {
-					platform.Enabled = true
-					if platform.RegistryNode == "" {
-						node, err := chooseRegistryNode(nodes)
-						if err != nil {
-							return err
-						}
-						platform.RegistryNode = node.ID
+		backend, err := layout.ResolveRegistryBackend(requested, candidate.Platform.RegistryBackend, candidate.Platform.Enabled)
+		if err != nil {
+			return err
+		}
+		if !candidate.Platform.Enabled || (backend != layout.RegistryS3 && candidate.Platform.RegistryNode == "") || wantVersion != "" {
+			candidate, err = state.EditCandidate(time.Now(), func(nodes map[string]clusterstate.RevisionNode, platform *clusterstate.PlatformState) error {
+				platform.Enabled = true
+				platform.RegistryBackend = backend
+				if backend != layout.RegistryS3 && platform.RegistryNode == "" {
+					node, err := chooseRegistryNode(nodes)
+					if err != nil {
+						return err
 					}
-					if wantVersion != "" {
-						platform.Version = wantVersion
-					}
-					registry, ok := nodes[platform.RegistryNode]
-					if !ok {
-						return errors.New("the target registry node is missing")
-					}
-					registryNode = registry.Name
-					return nil
-				})
-			if err != nil {
-				return err
-			}
-		} else {
-			registryNode, err = registryNodeName(candidate)
+					platform.RegistryNode = node.ID
+				}
+				if wantVersion != "" {
+					platform.Version = wantVersion
+				}
+				return nil
+			})
 			if err != nil {
 				return err
 			}
 		}
+		registryNode, err = registryNodeName(candidate)
+		if err != nil {
+			return err
+		}
+		registryBackend = backend
 		plan, operation, err = clusterstate.FreezeCandidate(state, false, time.Now())
 		return err
 	})
@@ -632,7 +634,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 	printClusterPlan(plan)
 	if operation.ID == "" {
 		// A converged initialized platform may be safely converged again.
-		return &reconciledInitOperation{Store: store, RegistryNode: registryNode}, nil
+		return &reconciledInitOperation{Store: store, RegistryNode: registryNode, RegistryBackend: registryBackend}, nil
 	}
 	printAcceptedOperation(operation)
 	_ = state
@@ -640,7 +642,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 		return nil, err
 	}
 	return &reconciledInitOperation{
-		Store: store, OperationID: operation.ID, RegistryNode: registryNode,
+		Store: store, OperationID: operation.ID, RegistryNode: registryNode, RegistryBackend: registryBackend,
 	}, nil
 }
 
@@ -655,6 +657,9 @@ func chooseRegistryNode(nodes map[string]clusterstate.RevisionNode) (clusterstat
 }
 
 func registryNodeName(revision clusterstate.Revision) (string, error) {
+	if revision.Platform.RegistryBackend == layout.RegistryS3 {
+		return "", nil
+	}
 	if revision.Platform.RegistryNode == "" {
 		node, err := chooseRegistryNode(revision.Nodes)
 		if err != nil {

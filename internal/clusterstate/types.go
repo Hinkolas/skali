@@ -91,8 +91,9 @@ type State struct {
 }
 
 type PlatformState struct {
-	Enabled      bool   `json:"enabled"`
-	RegistryNode string `json:"registryNode,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	RegistryBackend string `json:"registryBackend,omitempty"`
+	RegistryNode    string `json:"registryNode,omitempty"`
 	// Version is the released skali version the platform runs: the hostd
 	// binary on every node, that binary's k3s pin, and the skalid and web
 	// images the bundle deploys. Empty on clusters initialized by a dev
@@ -367,6 +368,17 @@ func validateRevision(nodes map[string]RevisionNode, platform PlatformState) err
 	}
 	if platform.Version != "" && !version.IsRelease(platform.Version) {
 		return fmt.Errorf("platform version %q is not a tagged release", platform.Version)
+	}
+	if err := layout.ValidateRegistryBackend(platform.RegistryBackend); err != nil {
+		return err
+	}
+	if platform.RegistryBackend == layout.RegistryS3 {
+		if platform.RegistryNode != "" {
+			return errors.New("S3 registry cannot have a local data node")
+		}
+		if !capable[layout.CapabilityObjectStorage] {
+			return errors.New("S3 registry requires an object-storage node")
+		}
 	}
 	if platform.RegistryNode != "" {
 		node, ok := nodes[platform.RegistryNode]

@@ -16,7 +16,7 @@ import (
 )
 
 func newClusterInitCommand() *cobra.Command {
-	var configPath, layoutPath, platformPreference, proxyProtocolTrust string
+	var registryBackend, configPath, layoutPath, platformPreference, proxyProtocolTrust string
 	command := &cobra.Command{
 		Use:   "init",
 		Short: "Initialize Skali on the joined cluster (run once on a server)",
@@ -66,7 +66,7 @@ func newClusterInitCommand() *cobra.Command {
 				}
 				banner(out)
 				reader := bufio.NewReader(os.Stdin)
-				return runInteractiveInit(ctx, out, reader, detected.Record, asserted, preference, edgeOverride)
+				return runInteractiveInit(ctx, out, reader, detected.Record, asserted, preference, edgeOverride, registryBackend)
 			}
 
 			data, err := os.ReadFile(configPath)
@@ -105,6 +105,12 @@ func newClusterInitCommand() *cobra.Command {
 				Progress: progress,
 				Out:      out,
 			}
+			if config.Storage != nil {
+				opts.RegistryBackend = config.Storage.Registry
+			}
+			if command.Flags().Changed("registry-storage") {
+				opts.RegistryBackend = registryBackend
+			}
 			if len(preference) > 0 {
 				opts.PlatformPreference = preference
 			}
@@ -136,13 +142,14 @@ func newClusterInitCommand() *cobra.Command {
 				progress.Abort()
 				return err
 			}
-			prepared, err := prepareReconciledInit(ctx, detected.Record, progress)
+			prepared, err := prepareReconciledInit(ctx, detected.Record, progress, opts.RegistryBackend)
 			if err != nil {
 				progress.Abort()
 				return err
 			}
 			if prepared != nil {
 				opts.RegistryNode = prepared.RegistryNode
+				opts.RegistryBackend = prepared.RegistryBackend
 			}
 			result, err := installer.Init(ctx, runner(), detected.Record, opts)
 			if err != nil {
@@ -158,6 +165,7 @@ func newClusterInitCommand() *cobra.Command {
 			return nil
 		},
 	}
+	command.Flags().StringVar(&registryBackend, "registry-storage", "", "managed registry backend at first init (filesystem or s3)")
 	command.Flags().StringVar(&configPath, "config", "", "non-interactive init configuration (init.yaml)")
 	command.Flags().StringVar(&layoutPath, "layout", "", "cluster-layout document asserting the expected membership")
 	command.Flags().StringVar(&platformPreference, "platform-preference", "",

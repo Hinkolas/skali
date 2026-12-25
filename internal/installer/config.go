@@ -104,9 +104,10 @@ type PlatformsInitConfig struct {
 	Preference []string `yaml:"preference,omitempty" json:"preference,omitempty" jsonschema:"Ordered build platform preference for mixed-architecture clusters: the first entry an application supports wins its single-arch build. Entries are linux/amd64 or linux/arm64. Empty keeps the recorded choice, multi-arch builds on a fresh installation."`
 }
 
-// StorageInitConfig accepts the local choice in older init files.
+// StorageInitConfig selects registry storage and accepts legacy local volumes.
 type StorageInitConfig struct {
-	Driver string `yaml:"driver,omitempty" json:"driver,omitempty" jsonschema:"Deprecated: local storage is the only supported driver. Omit this block in new configurations."`
+	Driver   string `yaml:"driver,omitempty" json:"driver,omitempty" jsonschema:"Deprecated: local is the only supported volume driver."`
+	Registry string `yaml:"registry,omitempty" json:"registry,omitempty" jsonschema:"Registry backend at first init. Defaults to filesystem. Internal S3 requires object-storage capability."`
 }
 
 // EndpointsConfig declares the public domains.
@@ -214,6 +215,9 @@ func ParseInitConfig(data []byte) (*InitConfig, error) {
 		return nil, errors.New("init config: skalid.image is required")
 	}
 	if config.Storage != nil {
+		if err := layout.ValidateRegistryBackend(config.Storage.Registry); err != nil {
+			return nil, fmt.Errorf("init config: storage.registry: %w", err)
+		}
 		switch config.Storage.Driver {
 		case "", "local":
 		default:

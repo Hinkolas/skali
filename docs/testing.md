@@ -67,12 +67,21 @@ cluster. Cluster restart has a separate opt-in described below.
 | `task test:live:substrate:database` | User claims, system claims, pgvector, database credential rotation, the release of a dropped database, and connection exhaustion. |
 | `task test:live:substrate:bootstrap` | Cold object-store bootstrap and cold bucket provisioning. |
 | `task test:live:substrate:buckets` | Permissions, CORS/uploads, quota, registry storage, restore fence, rotation, and destructive removal on one store. |
-| `task test:live:substrate:registry` | Two authenticated Distribution pods share a private SeaweedFS bucket. Covers multi-platform pushes, cold pulls, interrupted uploads and pod replacement. |
+| `task test:live:substrate:registry` | Cold registry bootstrap, credential recovery and rotation, plus multi-platform pushes, cold pulls, interrupted uploads and pod replacement across two Distribution pods. |
 | `task test:live:substrate:observation` | SeaweedFS usage, outage/staleness, and recovery on its own store; idle bucket environments whose identical storage polls queue no environment pass and no substrate work. |
 | `task test:live:substrate:network` | Platform claim-holder access, denied bystanders, host NodePorts, and revocation. |
 | `task test:live:substrate:legacy` | Removal of legacy public S3 edge resources; lazily installs cert-manager. |
 
-The registry scenario uses the image pins from the bundle and substrate.
+The cold registry scenario starts the real controller without application
+buckets and applies the production registry manifests on the unlabeled k3d
+node. It verifies a push, a controller restart, overlapping credentials during
+a rollout, revocation of the previous key, Secret recovery and a fresh pull.
+It also checks that the controller refuses to recreate a missing bucket.
+For a full managed installation and upgrade on the disposable Lima VMs,
+run `SKALI_TEST_REGISTRY_STORAGE=s3 task test:cluster`. The default run
+checks filesystem storage.
+
+The two-pod scenario uses the image pins from the bundle and substrate.
 It gives both pods the same upload secret and bucket-scoped credentials.
 The host addresses each pod through its own port-forward and rejects download
 redirects. The test verifies both platforms of an image with a shared 34 MiB

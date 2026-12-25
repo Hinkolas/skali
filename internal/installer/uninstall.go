@@ -125,6 +125,8 @@ func UninstallBundle(ctx context.Context, runner host.Runner, client *kube.Clien
 
 	progress.Start("Update " + RecordPath)
 	record.Versions.Bundle = ""
+	record.RegistryBackend = ""
+	record.RegistryNode = ""
 	if err := SaveRecord(ctx, runner, record); err != nil {
 		return err
 	}

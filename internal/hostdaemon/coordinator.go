@@ -1136,6 +1136,9 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 	if record.Versions.Bundle == "" {
 		return errPlatformInitializationRequired
 	}
+	if (target.Platform.RegistryBackend == layout.RegistryS3) != (record.RegistryBackend == layout.RegistryS3) {
+		return errors.New("registry backend differs between cluster state and installation record, refusing to change storage")
+	}
 	profile, _, err := installer.LiveProfile(ctx, client, d.Runner, record)
 	if err != nil {
 		// An empty stamp means a converge is in flight: init clears it with

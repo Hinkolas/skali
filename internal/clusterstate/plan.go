@@ -51,6 +51,10 @@ func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Pl
 	if err := validateRevision(target.Nodes, target.Platform); err != nil {
 		return Plan{}, err
 	}
+	if from.Platform.Enabled && target.Platform.Enabled &&
+		(from.Platform.RegistryBackend == layout.RegistryS3) != (target.Platform.RegistryBackend == layout.RegistryS3) {
+		return Plan{}, fmt.Errorf("registry storage cannot change without migrating the existing images")
+	}
 	plan := Plan{
 		FromRevision: from.ID, TargetRevision: target.ID,
 		DatabaseTierFrom: tier(from.Nodes), DatabaseTierTo: tier(target.Nodes),

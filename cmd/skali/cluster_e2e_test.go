@@ -178,6 +178,8 @@ func (h *installerHarness) writeFixture(name, content string) string {
 }
 
 func TestClusterEndToEnd(t *testing.T) {
+	backend := os.Getenv("SKALI_TEST_REGISTRY_STORAGE")
+	require.Contains(t, []string{"", "filesystem", "s3"}, backend)
 	h := newInstallerHarness(t)
 
 	// Cross-compile two builds for the VM's architecture: build A
@@ -279,12 +281,28 @@ skalid:
   image: skalid:dev
 `, passwordFile))
 	// The tar imports the daemon, including its Studio, into containerd.
-	initOut, code := h.vm("sudo", "/tmp/skali-a", "cluster", "init", "--config", initConfig,
-		"--image-tar", "/tmp/skalid-dev.tar")
+	initArgs := []string{"sudo", "/tmp/skali-a", "cluster", "init", "--config", initConfig,
+		"--image-tar", "/tmp/skalid-dev.tar"}
+	if backend != "" {
+		initArgs = append(initArgs, "--registry-storage", backend)
+	}
+	initOut, code := h.vm(initArgs...)
 	require.Equal(t, 0, code, initOut)
 	require.Contains(t, initOut, "Import image skalid:dev")
 	require.Contains(t, initOut, "https://skali.e2e.test/api")
 	require.Contains(t, initOut, "https://registry.skali.e2e.test")
+	checkStorage := func() {
+		t.Helper()
+		pvc := h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "--ignore-not-found", "-o", "name")
+		if backend == "s3" {
+			require.Empty(t, strings.TrimSpace(pvc))
+			h.vmOK("sudo", "grep", "-q", "^registryBackend: s3", "/var/lib/skali/installation.yaml")
+			h.vmOK("sudo", "k3s", "kubectl", "get", "secret", "skali-registry-s3", "-n", "skali-system", "-o", "name")
+		} else {
+			require.Contains(t, pvc, "skali-registry-data")
+		}
+	}
+	checkStorage()
 
 	// The control plane answers through the service proxy and the
 	// in-cluster record exists.
@@ -360,6 +378,7 @@ skalid:
 	require.Contains(t, upgradeOut, "v0.0.0-e2e-a -> v0.0.0-dev")
 	require.Contains(t, upgradeOut, "node registry credential missing")
 	require.Contains(t, upgradeOut, "Mint registry pull credential")
+	checkStorage()
 	require.Contains(t, upgradeOut, "Upgrade k3s to "+installer.K3sVersion)
 	require.Contains(t, upgradeOut, "upgrade complete:")
 
@@ -694,6 +713,9 @@ skalid:
 	repairOut, code := h.vm("sudo", "/tmp/skali", "cluster", "repair", "--yes")
 	require.Equal(t, 0, code, repairOut)
 	require.Contains(t, repairOut, "Restart k3s")
+	if backend == "s3" {
+		require.Contains(t, repairOut, "authenticated listing succeeded")
+	}
 
 	diagnoseOut, code = h.vm("sudo", "/tmp/skali", "cluster", "diagnose")
 	require.Equal(t, 0, code, diagnoseOut)

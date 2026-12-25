@@ -138,11 +138,13 @@ A namespace that was orphaned before purges existed can only be removed by
 hand (`kubectl delete namespace skali-<environment-id>`); skalid logs
 `orphaned managed namespace retained` for it.
 
-## The registry node cannot be removed
+## Filesystem registry storage pins one node
 
-The managed registry uses a local-path volume pinned to its node.
+The default managed registry uses a local-path volume pinned to its node.
 `skali cluster node remove` refuses to remove that node. Keep it in the
 cluster until a registry relocation workflow is available.
+New clusters can opt into [internal S3 storage](storage.md#managed-registry-storage).
+This removes the pin. A single storage node still has only one copy of image data.
 
 ## Disaster recovery is manual
 

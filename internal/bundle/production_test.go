@@ -503,3 +503,52 @@ func TestProductionProfileValidation(t *testing.T) {
 		require.ErrorContains(t, err, field, field)
 	}
 }
+
+func TestRegistryStorageStages(t *testing.T) {
+	t.Parallel()
+	profile := productionProfile()
+	filesystem := Hash(profile)
+	objects, err := Render(profile)
+	require.NoError(t, err)
+	before, after := registryStages(objects.Registry, false)
+	require.Equal(t, objects.Registry, before)
+	require.Empty(t, after)
+	profile.Production.RegistryBackend = layout.RegistryS3
+	profile.Production.RegistryStorage = ""
+	objects, err = Render(profile)
+	require.NoError(t, err)
+	require.NotEqual(t, filesystem, Hash(profile))
+	before, after = registryStages(objects.Registry, true)
+	require.Len(t, after, 1)
+	require.Equal(t, "Deployment", after[0].GetKind())
+	var kinds []string
+	for _, o := range before {
+		kinds = append(kinds, o.GetKind())
+	}
+	require.Contains(t, kinds, "Service")
+	require.Contains(t, kinds, "Secret")
+	require.Contains(t, kinds, "Middleware")
+	require.NotContains(t, kinds, "PersistentVolumeClaim")
+	require.NotContains(t, kinds, "Deployment")
+	registry := registryYAML(profile)
+	for _, want := range []string{"forcepathstyle: true", "disable: true", "bucket: skali-registry", "skali-registry-s3", "RollingUpdate", "skali.dev/capability-registry"} {
+		require.Contains(t, registry, want)
+	}
+	for _, absent := range []string{"filesystem:", "/var/lib/registry", "kubernetes.io/hostname", "skali-registry-data", "seaweed-platform"} {
+		require.NotContains(t, registry, absent)
+	}
+	require.Contains(t, skalidYAML(profile), "SKALI_REGISTRY_S3")
+	profile.Production.RegistryNode = "cp-1"
+	_, err = Render(profile)
+	require.ErrorContains(t, err, "local data node")
+	profile.Production.RegistryNode = ""
+	profile.Production.Capabilities = layout.RequiredCapabilities
+	_, err = Render(profile)
+	require.ErrorContains(t, err, "object-storage")
+	profile.Production.Capabilities = layout.Capabilities
+	for _, host := range []string{RegistryInternalHost, profile.Production.RegistryDomain, profile.Production.RegistryDomain + ":443"} {
+		profile.SkalidImage = host + "/skali/skalid:v1"
+		_, err = Render(profile)
+		require.ErrorContains(t, err, "before the managed registry")
+	}
+}

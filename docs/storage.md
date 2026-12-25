@@ -25,7 +25,7 @@ applications:
 | Data | Backing | Behavior |
 | --- | --- | --- |
 | Application volumes | `local-path` | A volume pins its workload to one node; no replication or size enforcement. |
-| Managed registry | `local-path` | The registry keeps its node pin. |
+| Managed registry | `local-path` by default, optionally internal S3 | Filesystem storage pins the registry to one node. S3 lets the pod move between registry nodes. |
 | Managed databases (CNPG) | `local-path` | PostgreSQL replicates at its own layer according to the database's availability tier. |
 | Object storage (SeaweedFS) | Local hostPath disks | SeaweedFS replicates object bytes at its own layer; bucket directories live in the shared PostgreSQL pool. |
 
@@ -33,6 +33,47 @@ Each application's temporary storage (its writable container layer, logs,
 and emptyDirs) is measured from the kubelet and shown in the Studio.
 `resources.limits.temporaryStorage` caps it: the kubelet evicts a pod that
 exceeds the limit. This is separate from persistent volume capacity.
+
+## Managed registry storage
+
+On a new managed cluster, use `skali cluster init --registry-storage s3`
+or include this section in your init configuration.
+
+```yaml
+storage:
+  registry: s3
+```
+
+The flag takes precedence over the file. The default is `filesystem`.
+Retries, repairs and upgrades retain the recorded backend. Existing
+filesystem installations and local development keep their data on disk.
+There is no migration command yet.
+
+S3 requires both `registry` and `object-storage` capabilities. One registry
+pod runs on an eligible node without a data PVC. It serves downloads
+directly so clients only need the usual registry address. Image data and
+unfinished uploads use the private `skali-registry` bucket in the cluster's
+SeaweedFS store. Allow space for temporary copies during large pushes.
+Application bucket operations and environment backups exclude this bucket.
+
+The controller keeps the source credential in `skali-platform` and publishes
+the `skali-registry-s3` Secret in `skali-system`. The registry only receives
+its bucket-scoped credentials and a separate upload signing secret. During
+key rotation the old key remains valid until all pods using it have exited.
+
+With one storage node, disk loss can still destroy every image. Two storage
+nodes allow two copies of the bytes once replication has converged. With
+three or more, SeaweedFS also uses three masters. Check the health of the
+shared PostgreSQL pool separately. It holds the directory metadata needed
+to find the images. Replication cannot recover an accidental deletion.
+
+The installer starts `skalid` first so it can provision storage even with
+no application buckets. Keep the bootstrap images accessible independently
+of this registry. If setup stalls, run `skali cluster diagnose` on a server.
+The registry storage check lists the bucket using the registry's own
+credentials. Inspect the `skalid` logs and the object store before retrying
+init with the same configuration. A missing bucket after initialization
+requires recovery of the store.
 
 ## Resizing
 

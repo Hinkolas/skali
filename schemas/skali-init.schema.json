@@ -127,10 +127,18 @@
       "properties": {
         "driver": {
           "type": "string",
-          "description": "Deprecated: local storage is the only supported driver. Omit this block in new configurations.",
+          "description": "Deprecated: local is the only supported volume driver.",
           "enum": [
             "",
             "local"
+          ]
+        },
+        "registry": {
+          "type": "string",
+          "description": "Registry backend at first init. Defaults to filesystem. Internal S3 requires object-storage capability.",
+          "enum": [
+            "filesystem",
+            "s3"
           ]
         }
       },

@@ -12,7 +12,14 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/cors"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/Hinkolas/skali/internal/registrys3"
 )
+
+// CheckRegistryAccess exercises the scoped principal through the S3 gateway.
+func (c *Client) CheckRegistryAccess(ctx context.Context, pair Credential) error {
+	return registrys3.Check(ctx, c.doer, pair.AccessKey, pair.SecretKey)
+}
 
 // ErrNoPlatformCredentials reports that the platform identity's keypair
 // has not been loaded into the client yet (the store's reconcile does

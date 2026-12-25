@@ -169,3 +169,23 @@ func TestLiveProfileRefusals(t *testing.T) {
 	_, _, err = LiveProfile(ctx, fakeClientWith(liveProfileObjects()...), fake, liveProfileRecord())
 	require.NoError(t, err)
 }
+
+func TestRegistryBackendPersists(t *testing.T) {
+	t.Parallel()
+	record := liveProfileRecord()
+	record.RegistryBackend = layout.RegistryS3
+	canonical, err := record.CanonicalYAML()
+	require.NoError(t, err)
+	require.Contains(t, canonical, "registryBackend: s3")
+	restored, err := parseRecord([]byte(canonical), "test")
+	require.NoError(t, err)
+	runner := &host.Fake{FS: map[string][]byte{K3sRegistriesPath: []byte(k3sRegistriesYAML("pull-secret-value"))}}
+	profile, _, err := LiveProfile(t.Context(), fakeClientWith(liveProfileObjects()...), runner, restored)
+	require.NoError(t, err)
+	require.Equal(t, layout.RegistryS3, profile.Production.RegistryBackend)
+	require.Empty(t, profile.Production.RegistryNode)
+	require.Equal(t, canonical, profile.Production.InstallationRecord)
+	record.RegistryBackend = "unexpected"
+	_, err = record.CanonicalYAML()
+	require.ErrorContains(t, err, "unknown registry backend")
+}

@@ -158,6 +158,7 @@ func uninstallBundle(ctx context.Context, out *os.File, reader *bufio.Reader,
 					platform *clusterstate.PlatformState) error {
 					platform.Enabled = false
 					platform.RegistryNode = ""
+					platform.RegistryBackend = ""
 					return nil
 				})
 			if err != nil {

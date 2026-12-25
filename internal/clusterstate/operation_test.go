@@ -313,3 +313,22 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	require.Equal(t, []string{"server-2"}, stepKeys(runnable))
 	require.Equal(t, StepComplete, state.Operations[operation.ID].NodeSteps["seed"].Phase)
 }
+
+func TestS3RegistryRequiresStorageInsteadOfDataNode(t *testing.T) {
+	t.Parallel()
+	platform := PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}
+	seed := RevisionNode{ID: "seed", Name: "cp-1", Role: layout.RoleServer, Capabilities: layout.RequiredCapabilities}
+	nodes := map[string]RevisionNode{seed.ID: seed}
+	require.ErrorContains(t, validateRevision(nodes, platform), "object-storage")
+	seed.Capabilities = layout.Capabilities
+	nodes[seed.ID] = seed
+	require.NoError(t, validateRevision(nodes, platform))
+	fs := Revision{Nodes: nodes, Platform: PlatformState{Enabled: true, RegistryNode: "seed"}}
+	s3 := Revision{Nodes: nodes, Platform: platform}
+	_, err := BuildPlan(&State{}, fs, s3, false)
+	require.ErrorContains(t, err, "migrating")
+	_, err = BuildPlan(&State{}, s3, fs, false)
+	require.ErrorContains(t, err, "migrating")
+	platform.RegistryNode = "seed"
+	require.ErrorContains(t, validateRevision(nodes, platform), "local data node")
+}

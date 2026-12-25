@@ -42,9 +42,8 @@ type Check struct {
 	Sub      []string
 }
 
-// Diagnosis is the full read-only report. It is built from host state and
-// the Kubernetes API alone: never the Skali API, the product database, or
-// the registry, so it stays available exactly when those are down.
+// Diagnosis reads host state and Kubernetes resources, plus a bounded S3
+// probe for an S3 registry. It works without the Skali API or registry.
 type Diagnosis struct {
 	Host        *Host
 	Checks      []Check
@@ -67,6 +66,9 @@ func (d *Diagnosis) Fails() int {
 type DiagnoseOptions struct {
 	// Client overrides the kube client; nil derives it from the runner.
 	Client *kube.Client
+	// AfterRepair allows a restarted kubelet to re-establish pod forwarding
+	// before the final S3 health check. Interactive diagnosis stays immediate.
+	AfterRepair bool
 }
 
 // registriesState classifies the host's registries.yaml.
@@ -243,12 +245,28 @@ func Diagnose(ctx context.Context, runner host.Runner, opts DiagnoseOptions) (*D
 		}
 	}
 	expectBundle := detected.Record == nil || detected.Record.Versions.Bundle != ""
-	if !expectBundle {
-		if published, err := InClusterRecord(ctx, client); err == nil && published != nil {
-			expectBundle = published.Versions.Bundle != ""
-		}
+	record := detected.Record
+	if published, err := InClusterRecord(ctx, client); err == nil && published != nil {
+		record = published
+		expectBundle = expectBundle || published.Versions.Bundle != ""
 	}
 	diagnoseKubernetes(ctx, runner, client, diagnosis, suggest, expectBundle)
+	if record != nil && record.RegistryBackend == layout.RegistryS3 {
+		check := Check{Name: "registry storage", Detail: "internal S3, authenticated listing succeeded"}
+		var err error
+		if opts.AfterRepair {
+			applier := bundle.Applier{Client: client, WaitTimeout: time.Minute}
+			err = applier.WaitRegistryStorage(ctx)
+		} else {
+			err = bundle.CheckRegistryStorage(ctx, client)
+		}
+		if err != nil {
+			check.Severity = SeverityFail
+			check.Detail = "internal S3: " + err.Error()
+			suggest("check skalid logs and object storage health")
+		}
+		diagnosis.Checks = append(diagnosis.Checks, check)
+	}
 	return diagnosis, nil
 }
 
