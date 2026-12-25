@@ -58,9 +58,18 @@ not cancel an accepted operation. Repeating the command attaches to a running
 update or offers to retry a failed one. A different target is refused while
 an operation is running or waiting for retry.
 
-The Studio shows **Preparing**, **Updating nodes**, **Updating platform**, and
-**Verifying**. **Update details** contains node identities, host agent and
-coordinator versions, Kubernetes versions, heartbeats, and step errors.
+Studio and the Apple app show the current node, the next node between
+steps, and what the coordinator is doing during rollout and verification.
+If the API restarts, both keep the last known progress visible and reconnect.
+**Update details** shows node identities, host agent and coordinator versions,
+Kubernetes versions, heartbeats, and step errors.
+
+The percentage counts completed milestones. Each node counts once, followed
+by one milestone for the platform and one for final verification. On a
+single-node cluster the node upgrade takes progress to 33%, the platform
+rollout to 66%, and successful verification and cleanup to 100%. A long
+migration can change the activity several times at the same percentage.
+If a step fails, the tracker shows where it stopped until you retry.
 
 The displayed **Skali version** remains the last converged release until fresh
 host and coordinator reports, Kubernetes readiness and versions, and the
@@ -88,6 +97,29 @@ silently downgraded. Unknown or development versions require investigation;
 they are not treated as current. Cancelled and removed enrollment records may
 remain in history, including reused hostnames; updates use immutable node IDs
 and exclude those retired records. Deleting enrollment history is unnecessary.
+
+## Release migrations
+
+A release can include migrations that run after the node upgrades. The
+target coordinator selects required migrations in release order, including
+those introduced in skipped releases. It waits for fresh target-version
+reports from all agents and coordinators before running them. An older
+client can submit the upgrade without supplying a migration plan.
+
+The coordinator saves the plan in `release-work.json` alongside the update
+journal in the cluster state ConfigMap. It runs all prerequisite checks
+first, then prepares, runs and verifies each migration before applying the
+platform bundle. Cleanup runs only after the updated platform and cluster
+pass verification. An unfinished plan blocks completion.
+
+A replacement coordinator resumes at the first unconfirmed step. A failed
+step requires **Retry**. A handler can run again if the coordinator lost
+leadership after changing data but before saving its checkpoint. Handlers
+must tolerate that replay and protect their own data writes. Completed
+migration IDs persist across releases and same-version repairs.
+
+This release provides the migration mechanism. Moving an existing registry
+to S3 still uses the [separate registry migration procedure](storage.md).
 
 ## Explicit controller recovery
 

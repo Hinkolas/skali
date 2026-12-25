@@ -16,10 +16,10 @@ extension UpdateOperation {
     /// The stage the coordinator phase belongs to; nil once complete.
     public var stage: UpdateStage? {
         switch phase {
-        case "reconciling-platform": .platform
+        case "activating-topology", "reconciling-platform", "awaiting-platform-initialization": .platform
         case "verifying": .verify
         case "complete": nil
-        default: .nodes
+        default: !steps.isEmpty && completedSteps == steps.count ? .platform : .nodes
         }
     }
 
@@ -52,6 +52,43 @@ extension UpdateOperation {
 }
 
 extension UpdateStatus {
+    /// The server knows where an update stopped, including verification
+    /// failures. Older daemons only send the operation and per-node steps.
+    public var currentStage: UpdateStage? {
+        switch summary.progress.stage {
+        case "nodes": .nodes
+        case "platform": .platform
+        case "verify": .verify
+        case "complete": nil
+        default: operation?.stage
+        }
+    }
+
+    public var progressTitle: String {
+        if summary.progress.stage == nil && currentStage == .platform { return "Updating platform" }
+        return summary.progress.phase
+    }
+
+    public var activity: String {
+        if let message = summary.progress.activity, !message.isEmpty { return message }
+        switch currentStage {
+        case .platform: return "Checking the cluster and updating the platform."
+        case .verify: return "Checking node versions and the platform rollout."
+        case .nodes:
+            if let operation {
+                let position = "node \(operation.completedSteps + 1) of \(operation.steps.count)"
+                if let step = operation.runningSteps.first {
+                    return "Updating \(step.node) (\(position))."
+                }
+                if let next = operation.steps.first(where: { $0.phase == .pending || $0.phase == .failed }) {
+                    return "Next up is \(next.node) (\(position))."
+                }
+            }
+        case nil: break
+        }
+        return "Checking the release and cluster."
+    }
+
     /// The release the whole cluster runs, else what the daemon runs.
     public var clusterVersion: String {
         summary.convergedVersion ?? installed.platformVersion ?? installed.version

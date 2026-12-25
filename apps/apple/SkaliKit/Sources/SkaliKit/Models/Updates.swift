@@ -52,8 +52,12 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
             public let total: Int
             public let percent: Int
             public let phase: String
+            public let stage: String?
+            public let activity: String?
 
-            public init(done: Int, total: Int, percent: Int, phase: String) {
+            public init(done: Int, total: Int, percent: Int, phase: String, stage: String? = nil, activity: String? = nil) {
+                self.stage = stage
+                self.activity = activity
                 self.done = done
                 self.total = total
                 self.percent = percent

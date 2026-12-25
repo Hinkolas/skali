@@ -22,7 +22,10 @@ struct SoftwareUpdateView: View {
         }
         .navigationTitle("Software Update")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await poll() }
+        .task(id: session.system.updates?.summary.state == .updating) {
+            await session.refreshUpdates()
+            await session.pollUpdates()
+        }
         .refreshable { await session.refreshUpdates() }
         .sheet(item: $nodesSheet) { sheet in
             NodesSheetContent(sheet: sheet)
@@ -58,7 +61,7 @@ struct SoftwareUpdateView: View {
         }
 
         if status.summary.state == .updating || status.summary.state == .failed {
-            UpdateProgressSection(status: status) { nodesSheet = NodesSheet(focusNode: $0) }
+            UpdateProgressSection(status: status, disconnected: session.updatesDisconnected) { nodesSheet = NodesSheet(focusNode: $0) }
         }
 
         actionSection(status)
@@ -178,18 +181,6 @@ struct SoftwareUpdateView: View {
             : status.clusterVersion
         let count = status.nodes.count { $0.agentVersion == version }
         return "\(count) of \(status.nodes.count) nodes"
-    }
-
-    /// Every three seconds while an update runs (the control plane restarts
-    /// along the way), once a minute otherwise; only while on screen.
-    private func poll() async {
-        await session.refreshUpdates()
-        while !Task.isCancelled {
-            let running = session.system.updates?.summary.state == .updating
-            try? await Task.sleep(for: .seconds(running ? 3 : 60))
-            guard !Task.isCancelled else { return }
-            await session.refreshUpdates()
-        }
     }
 
     private func perform(_ action: @escaping () async throws -> Void) {

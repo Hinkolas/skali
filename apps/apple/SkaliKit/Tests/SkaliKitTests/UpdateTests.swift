@@ -64,6 +64,29 @@ struct UpdateTests {
         #expect(stage("complete") == nil)
     }
 
+    @Test func handoffsAndFailuresKeepTheirStage() throws {
+        func status(_ phase: String, _ last: UpdateOperation.Step.Phase,
+                    _ progress: UpdateStatus.Summary.Progress = .init(done: 1, total: 4, percent: 25, phase: "Updating nodes")) -> UpdateStatus {
+            let operation = UpdateOperation(id: "update", phase: phase, startedAt: .now, updatedAt: .now, steps: [
+                .init(nodeId: "a", node: "controller", phase: .complete),
+                .init(nodeId: "b", node: "worker", phase: last)
+            ])
+            return UpdateStatus(installed: .init(version: "v1.0.0"),
+                                summary: .init(state: phase == "failed" ? .failed : .updating, progress: progress),
+                                channel: .stable, autoUpdate: false, operation: operation)
+        }
+        #expect(status("upgrading-nodes", .pending).activity == "Next up is worker (node 2 of 2).")
+        #expect(status("upgrading-nodes", .complete).currentStage == .platform)
+        #expect(status("activating-topology", .complete).progressTitle == "Updating platform")
+        #expect(status("failed", .complete).currentStage == .platform)
+        let json = """
+        {"done":3,"total":4,"percent":75,"phase":"Post-update cleanup","stage":"verify","activity":"Retiring old resources"}
+        """
+        let progress = try JSONCoding.decoder.decode(UpdateStatus.Summary.Progress.self, from: Data(json.utf8))
+        #expect(status("failed", .complete, progress).currentStage == .verify)
+        #expect(status("verifying", .complete, progress).activity == "Retiring old resources")
+    }
+
     @Test func talliesVersionsAcrossNodes() {
         #expect(UpdateStatus.tally(["v1", "v1"]) == "v1")
         #expect(UpdateStatus.tally(["v1", "v2", "v1", nil]) == "2 on v1 · 1 on v2 · 1 not reported")

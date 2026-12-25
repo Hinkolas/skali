@@ -37,6 +37,7 @@ struct SettingsView: View {
             .animatesResize()
         }
         .task { await session.loadSystem() }
+        .task(id: session.system.updates?.summary.state == .updating) { await session.pollUpdates() }
         .refreshable { await session.loadSystem() }
     }
 
@@ -156,6 +157,9 @@ private struct UpdateSettingsSection: View {
                 } label: {
                     Label {
                         Text("Software Update")
+                        if let updates = session.system.updates, updates.summary.state == .updating {
+                            Text(session.updatesDisconnected ? "Reconnecting…" : updates.progressTitle)
+                        }
                     } icon: {
                         SettingsIcon(systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -190,7 +194,7 @@ private struct UpdateSettingsSection: View {
         let updates = session.system.updates
         switch updates?.summary.state {
         case .updating:
-            Text("Updating · \(updates?.summary.progress.percent ?? 0)%")
+            Text("\(updates?.summary.progress.percent ?? 0)%")
                 .monospacedDigit()
                 .foregroundStyle(.tint)
         case .available:

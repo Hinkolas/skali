@@ -5,6 +5,7 @@ import SwiftUI
 /// stages as a vertical stepper, and what is happening right now.
 struct UpdateProgressSection: View {
     let status: UpdateStatus
+    let disconnected: Bool
     /// Opens the nodes sheet, focused on a node.
     let showNode: (String?) -> Void
 
@@ -16,7 +17,7 @@ struct UpdateProgressSection: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(failed ? "Stopped" : progress.phase)
+                    Text(failed ? "Stopped · \(status.progressTitle)" : status.progressTitle)
                         .font(.headline)
                     Spacer()
                     Text("\(progress.percent)%")
@@ -33,25 +34,36 @@ struct UpdateProgressSection: View {
             .padding(.vertical, 6)
             .animation(.default, value: progress.percent)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(failed ? "Update stopped" : progress.phase)
+            .accessibilityLabel(failed ? "Stopped, \(status.progressTitle)" : status.progressTitle)
             .accessibilityValue("\(progress.percent) percent, \(progress.done) of \(progress.total) steps")
 
-            StageStepper(operation: operation, failed: failed)
+            StageStepper(operation: operation, current: status.currentStage, failed: failed)
                 .padding(.vertical, 6)
 
             if failed {
                 failure(operation)
-            } else if let line = nowLine(operation) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    PulsingDot()
-                    Text(line)
-                        .font(.subheadline)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    if disconnected {
+                        Text("Last known activity").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(status.activity).font(.subheadline)
+                    if let operation {
+                        if !operation.runningSteps.isEmpty, let next = operation.steps.first(where: { $0.phase == .pending }) {
+                            Text("Next node · \(next.node)").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Text("Last change \(operation.updatedAt, style: .relative) ago")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
+                if let running = operation?.runningSteps.first {
+                    Button("View Node") { showNode(running.nodeId) }
+                }
             }
         } footer: {
             if !failed {
-                Text("Running applications keep serving. The connection to the cluster can drop for a moment while the control plane restarts.")
+                Text("You can leave this screen. The update continues while the control plane restarts.")
             }
         }
     }
@@ -63,7 +75,11 @@ struct UpdateProgressSection: View {
                 if let step {
                     Text("\(Text(step.node).monospaced()) did not finish upgrading")
                 } else {
-                    Text("The update stopped")
+                    switch status.currentStage {
+                    case .verify: Text("Verification failed")
+                    case .platform: Text("The platform update failed")
+                    default: Text("The node update failed")
+                    }
                 }
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
@@ -75,36 +91,21 @@ struct UpdateProgressSection: View {
                 .textSelection(.enabled)
         }
         .padding(.vertical, 4)
-        Button("Show Node") { showNode(step?.nodeId) }
+        if let step { Button("Show Node") { showNode(step.nodeId) } }
     }
 
-    private func nowLine(_ operation: UpdateOperation?) -> String? {
-        guard let operation else { return "Preparing the update." }
-        switch operation.stage {
-        case .nodes:
-            let running = operation.runningSteps.map(\.node)
-            if running.isEmpty { return "Preparing the next node." }
-            return "Upgrading \(running.formatted()): the host agent and Kubernetes move to the new release."
-        case .platform:
-            return "Moving skalid and the Studio to the new release. The cluster may not answer for a moment."
-        case .verify:
-            return "Checking that every node reports the new release."
-        case nil:
-            return nil
-        }
-    }
 }
 
 /// Nodes, Platform, Verify: done, active, failed or still to come, joined
 /// by a line like a delivery tracker.
 private struct StageStepper: View {
     let operation: UpdateOperation?
+    let current: UpdateStage?
     let failed: Bool
 
     @ScaledMetric(relativeTo: .body) private var marker: CGFloat = 28
 
     var body: some View {
-        let current = operation?.stage ?? (operation?.phase == "complete" ? nil : .nodes)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(UpdateStage.allCases, id: \.self) { stage in
                 let state = state(of: stage, current: current)
@@ -148,7 +149,7 @@ private struct StageStepper: View {
             let steps = operation?.steps ?? []
             return "\(operation?.completedSteps ?? 0) of \(steps.count) upgraded, controllers first"
         case .platform: return "skalid and the Studio"
-        case .verify: return "Every node reports back"
+        case .verify: return "Cluster health and versions"
         }
     }
 }
@@ -195,21 +196,6 @@ private struct StageMarker: View {
         case .failed: .red.opacity(0.16)
         case .upcoming: Color.secondary.opacity(0.14)
         }
-    }
-}
-
-/// The "happening now" dot.
-private struct PulsingDot: View {
-    @State private var pulsing = false
-
-    var body: some View {
-        Circle()
-            .fill(.orange)
-            .frame(width: 8, height: 8)
-            .opacity(pulsing ? 0.35 : 1)
-            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulsing)
-            .onAppear { pulsing = true }
-            .accessibilityHidden(true)
     }
 }
 
