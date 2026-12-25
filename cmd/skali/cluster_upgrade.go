@@ -195,6 +195,13 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 	opts := installer.InitOptions{Out: out, SkipAdmin: true}
 	var tarData []byte
 	if role == layout.RoleServer && bundleOwner == "" {
+		backend := record.RegistryBackend
+		if status.Reconciled != nil {
+			backend = status.Reconciled.Platform.RegistryBackend
+		}
+		if err := layout.RequireRegistryS3(backend); err != nil {
+			return err
+		}
 		if err := seedInitInputs(reader, promptAllowed, record, &opts); err != nil {
 			return err
 		}
@@ -207,6 +214,9 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 				return err
 			}
 		} else if err := resolveSkalidImage(reader, promptAllowed, &opts); err != nil {
+			return err
+		}
+		if err := installer.ValidateInitOptions(opts); err != nil {
 			return err
 		}
 	}

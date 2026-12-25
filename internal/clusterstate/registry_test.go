@@ -80,15 +80,13 @@ func TestRegistryMigrationRecovery(t *testing.T) {
 func TestRegistryReleaseRequiresStorageBeforeFreeze(t *testing.T) {
 	now := time.Now()
 	s := upgradeReadyState(t, now)
-	rev, err := s.EditCandidate(now, func(nodes map[string]RevisionNode, _ *PlatformState) error {
-		seed := nodes["seed"]
-		seed.Capabilities = layout.RequiredCapabilities
-		nodes["seed"] = seed
-		return nil
-	})
-	require.NoError(t, err)
-	s.ConvergedRevision = rev.ID
-	_, err = RequestRelease(s, "v0.1.5", now)
+	// Simulate an existing revision written when storage was optional.
+	rev := s.Revisions[s.ConvergedRevision]
+	seed := rev.Nodes["seed"]
+	seed.Capabilities = []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}
+	rev.Nodes["seed"] = seed
+	s.Revisions[rev.ID] = rev
+	_, err := RequestRelease(s, "v0.1.5", now)
 	require.ErrorContains(t, err, "object-storage")
 	require.Empty(t, s.CurrentOperation)
 	require.Empty(t, s.TargetRevision)

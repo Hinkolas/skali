@@ -135,9 +135,8 @@
         },
         "registry": {
           "type": "string",
-          "description": "Registry backend at first init. Defaults to filesystem. Internal S3 requires object-storage capability.",
+          "description": "Managed registries always use internal S3. This setting can be omitted.",
           "enum": [
-            "filesystem",
             "s3"
           ]
         }

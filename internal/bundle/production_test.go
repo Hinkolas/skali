@@ -70,6 +70,14 @@ func productionProfile() Profile {
 	}
 }
 
+func TestConvergeRejectsLegacyRegistryBeforeApplying(t *testing.T) {
+	for _, backend := range []string{"", layout.RegistryFilesystem} {
+		profile := productionProfile()
+		profile.Production.RegistryBackend = backend
+		require.ErrorContains(t, Converge(t.Context(), nil, profile, nil), "requires migration to S3")
+	}
+}
+
 // TestLocalRenderFrozen pins the local render byte-for-byte against
 // goldens captured before the production profile existed. Any drift here
 // forces a converge on every dev machine and defeats the warm fast path.
@@ -545,7 +553,7 @@ func TestRegistryStorageStages(t *testing.T) {
 	_, err = Render(profile)
 	require.ErrorContains(t, err, "local data node")
 	profile.Production.RegistryNode = ""
-	profile.Production.Capabilities = layout.RequiredCapabilities
+	profile.Production.Capabilities = []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}
 	_, err = Render(profile)
 	require.ErrorContains(t, err, "object-storage")
 	profile.Production.Capabilities = layout.Capabilities

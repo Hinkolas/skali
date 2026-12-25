@@ -14,16 +14,18 @@ These are distinct documents with their own schemas, not project manifests:
 `skali-node.schema.json`, `skali-init.schema.json`, `skali-layout.schema.json`,
 under the same release-specific schema directory as `skali.schema.json`.
 
-On a new managed cluster, `cluster init --registry-storage s3` or
-`storage.registry: s3` in the init file selects a private SeaweedFS bucket.
-It requires object-storage capability. Skali runs two registry pods on
-distinct hosts when at least two nodes have the registry capability.
-A single storage node still has one copy of image data. The default is
-`filesystem`. Upgrades retain the choice, and init cannot migrate existing
-images.
+Managed clusters store images in a private SeaweedFS bucket automatically.
+The cluster must cover application, database, object-storage, registry and
+edge. Give a single server all five capabilities. Skali runs two registry
+pods on distinct hosts when at least two nodes have the registry capability.
+A single storage node still has one copy of image data.
 
-For a reconciled filesystem registry, use `cluster migrate-registry --yes`
-on the installation server during a write pause. Back up the source first.
+For an existing filesystem registry, back up the source and verify storage
+placement and capacity before a coordinated `cluster upgrade`. Starting
+with v0.1.5, the update pauses writes, copies and verifies the images,
+then switches to S3. Retry an interrupted update through the update flow.
+Outside an active update, a reconciled installation can also run
+`cluster migrate-registry --yes` on the installation server.
 Repeat to resume. Use `--abort --yes` only before commit. After commit,
 repair forward on S3. Keep the source PVC until verified and archived.
 After explicit PVC removal, `--retire-source --yes` releases its host.

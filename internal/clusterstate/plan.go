@@ -57,6 +57,9 @@ func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Pl
 	if err := validateRevision(target.Nodes, target.Platform); err != nil {
 		return Plan{}, err
 	}
+	if !from.Platform.Enabled && target.Platform.Enabled && target.Platform.RegistryBackend != layout.RegistryS3 {
+		return Plan{}, errors.New("initializing a managed registry requires internal S3")
+	}
 	if from.Platform.Enabled && target.Platform.Enabled &&
 		(from.Platform.RegistryBackend == layout.RegistryS3) != (target.Platform.RegistryBackend == layout.RegistryS3) {
 		return Plan{}, fmt.Errorf("registry storage cannot change without migrating the existing images")

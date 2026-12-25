@@ -173,15 +173,12 @@ func TestWaitNamesWhatTimedOut(t *testing.T) {
 
 func TestInterruptedRegistryInitRefusesBackendSwitch(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		storage          runtime.Object
-		original, change string
-	}{
-		{&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "skali-registry-data", Namespace: Namespace}}, "", layout.RegistryS3},
-		{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: registrys3.Secret, Namespace: Namespace}}, layout.RegistryS3, layout.RegistryFilesystem},
-	} {
-		a := Applier{Client: &kube.Client{Clientset: k8sfake.NewSimpleClientset(tc.storage)}}
-		require.NoError(t, a.checkRegistryBackend(t.Context(), tc.original, ""))
-		require.ErrorContains(t, a.checkRegistryBackend(t.Context(), tc.change, ""), "already exist")
-	}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "skali-registry-data", Namespace: Namespace}}
+	a := Applier{Client: &kube.Client{Clientset: k8sfake.NewSimpleClientset(pvc)}}
+	require.ErrorContains(t, a.checkRegistryBackend(t.Context(), layout.RegistryS3, ""), "volume already exists")
+
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: registrys3.Secret, Namespace: Namespace}}
+	a.Client.Clientset = k8sfake.NewSimpleClientset(secret)
+	require.NoError(t, a.checkRegistryBackend(t.Context(), layout.RegistryS3, ""))
+	require.ErrorContains(t, a.checkRegistryBackend(t.Context(), layout.RegistryFilesystem, ""), "migration")
 }

@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,14 +26,13 @@ import (
 	"github.com/Hinkolas/skali/internal/version"
 )
 
-// Default installer-owned volume sizes for production installations.
 // edgeRolloutTimeout bounds init's wait for k3s's helm-controller to roll
 // the Traefik chart overlay out to every edge node.
 const edgeRolloutTimeout = 5 * time.Minute
 
 const (
 	DefaultDatabaseStorage = "10Gi"
-	DefaultRegistryStorage = "20Gi"
+	DefaultRegistryStorage = "20Gi" // Original PVC size for legacy migration manifests.
 )
 
 // InitOptions parameterize one cluster initialization.
@@ -43,13 +41,8 @@ type InitOptions struct {
 	TLS       TLSConfig
 	// SkalidImage is the control-plane image reference; SkalidImageID
 	// optionally pins the content identity behind a mutable tag.
-	SkalidImage     string
-	SkalidImageID   string
-	RegistryBackend string
-	// RegistryNode pins the local registry volume to the coordinator's
-	// durable placement choice. Empty retains legacy capability-only
-	// placement.
-	RegistryNode string
+	SkalidImage   string
+	SkalidImageID string
 	// PlatformPreference is the ordered build platform preference for
 	// mixed-architecture clusters. Empty keeps the record's current
 	// preference (none on a fresh installation), so headless re-runs and
@@ -168,28 +161,19 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 	if published != nil {
 		previous = published
 	}
-	initialized := published != nil || previous.Versions.Bundle != "" || previous.RegistryBackend != ""
-	backend, err := layout.ResolveRegistryBackend(opts.RegistryBackend, previous.RegistryBackend, initialized)
-	if err != nil {
-		return fail(err)
+	initialized := published != nil || previous.Versions.Bundle != "" || previous.RegistryBackend != "" || previous.RegistryNode != ""
+	if initialized {
+		if err := layout.RequireRegistryS3(previous.RegistryBackend); err != nil {
+			return fail(err)
+		}
 	}
 	topology := live.Topology()
-	var registryNode string
-	if backend == layout.RegistryS3 {
-		if topology.Capable[layout.CapabilityObjectStorage] == 0 || topology.Capable[layout.CapabilityRegistry] == 0 {
-			return fail(errors.New("S3 registry requires object-storage and registry capabilities"))
-		}
-		opts.RegistryNode = ""
-	} else {
-		opts.RegistryNode = cmp.Or(opts.RegistryNode, previous.RegistryNode)
-		registryNode = cmp.Or(opts.RegistryNode, firstCapableNode(live, layout.CapabilityRegistry))
-		if node, ok := live.Nodes[registryNode]; !ok || !slices.Contains(node.Capabilities, layout.CapabilityRegistry) {
-			return fail(fmt.Errorf("registry node %s is not joined and registry-capable", registryNode))
-		}
+	if err := validateInitTopology(topology); err != nil {
+		return fail(err)
 	}
-	printTopology(out, topology, registryNode)
+	printTopology(out, topology)
 	log.line(fmt.Sprintf("derived topology: database tier %s (%d database nodes), registry backend %s",
-		topology.DatabaseTier, topology.Capable[layout.CapabilityDatabase], cmp.Or(backend, layout.RegistryFilesystem)))
+		topology.DatabaseTier, topology.Capable[layout.CapabilityDatabase], layout.RegistryS3))
 
 	// The mirror and the node pull credential are written at install time;
 	// init verifies rather than mutates, so no k3s restart ever interrupts
@@ -237,9 +221,9 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 	// hash, and the eventual on-disk record all agree.
 	record.Endpoints = &Endpoints{API: opts.Endpoints.API, Registry: opts.Endpoints.Registry}
 	record.TLS = &TLSConfig{IssuerEmail: opts.TLS.IssuerEmail, ACMEServer: opts.TLS.ACMEServer}
-	record.RegistryBackend = backend
+	record.RegistryBackend = layout.RegistryS3
 	record.RegistryMigrationID = previous.RegistryMigrationID
-	record.RegistryNode = opts.RegistryNode
+	record.RegistryNode = ""
 	record.PlatformPreference = platformPreference
 	record.Edge = edgeConfig
 	record.Versions.Bundle = version.Version
@@ -266,11 +250,9 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 			Capabilities:            layout.UnionCapabilities(live.Nodes),
 			DatabaseTier:            topology.DatabaseTier,
 			DatabaseStorage:         DefaultDatabaseStorage,
-			RegistryStorage:         DefaultRegistryStorage,
-			RegistryBackend:         backend,
+			RegistryBackend:         record.RegistryBackend,
 			RegistryMigrationID:     record.RegistryMigrationID,
-			RegistryHosts:           live.RegistryHosts(backend),
-			RegistryNode:            opts.RegistryNode,
+			RegistryHosts:           live.RegistryHosts(record.RegistryBackend),
 			PlatformPreference:      platformPreference,
 			ProxyProtocolTrustedIPs: edgeConfig.ProxyProtocolTrustedIPs(),
 			InstallationRecord:      canonical,
@@ -329,9 +311,6 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 // candidate is frozen. Invalid platform inputs therefore cannot start a
 // topology operation.
 func ValidateInitOptions(opts InitOptions) error {
-	if err := layout.ValidateRegistryBackend(opts.RegistryBackend); err != nil {
-		return err
-	}
 	if opts.Endpoints.API == "" {
 		return errors.New("init requires the api/ui domain")
 	}
@@ -344,10 +323,8 @@ func ValidateInitOptions(opts InitOptions) error {
 	if opts.SkalidImage == "" {
 		return errors.New("init requires a skalid image")
 	}
-	if opts.RegistryBackend == layout.RegistryS3 {
-		if err := bundle.ValidateBootstrapImage(opts.SkalidImage, opts.Endpoints.Registry); err != nil {
-			return err
-		}
+	if err := bundle.ValidateBootstrapImage(opts.SkalidImage, opts.Endpoints.Registry); err != nil {
+		return err
 	}
 	if opts.Admin == nil && !opts.SkipAdmin {
 		return errors.New("init requires admin credentials")
@@ -533,18 +510,13 @@ func waitSkalidHealthy(ctx context.Context, client *kube.Client) error {
 	}
 }
 
-func firstCapableNode(l layout.Layout, capability string) string {
-	names := make([]string, 0, len(l.Nodes))
-	for name, node := range l.Nodes {
-		if slices.Contains(node.Capabilities, capability) {
-			names = append(names, name)
+func validateInitTopology(topology layout.Topology) error {
+	for _, capability := range layout.RequiredCapabilities {
+		if topology.Capable[capability] == 0 {
+			return fmt.Errorf("cluster init requires at least one node with the %s capability", capability)
 		}
 	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return "(none)"
-	}
-	return names[0]
+	return nil
 }
 
 func printLayout(out io.Writer, l layout.Layout) {
@@ -565,7 +537,7 @@ func printLayout(out io.Writer, l layout.Layout) {
 	fmt.Fprintln(out)
 }
 
-func printTopology(out io.Writer, topology layout.Topology, registryNode string) {
+func printTopology(out io.Writer, topology layout.Topology) {
 	fmt.Fprintln(out, "derived topology")
 	databaseNodes := topology.Capable[layout.CapabilityDatabase]
 	noun := "database nodes"
@@ -573,13 +545,9 @@ func printTopology(out io.Writer, topology layout.Topology, registryNode string)
 		noun = "database node"
 	}
 	fmt.Fprintf(out, "  database availability tier  %s (%d %s)\n", topology.DatabaseTier, databaseNodes, noun)
-	if registryNode == "" {
-		fmt.Fprintln(out, "  registry storage            internal S3")
-		if topology.Capable[layout.CapabilityObjectStorage] == 1 {
-			fmt.Fprintln(out, "  warning: one storage node, image data is not replicated")
-		}
-	} else {
-		fmt.Fprintf(out, "  registry placement          %s (installer-owned volume)\n", registryNode)
+	fmt.Fprintln(out, "  registry storage            internal S3")
+	if topology.Capable[layout.CapabilityObjectStorage] == 1 {
+		fmt.Fprintln(out, "  warning: one storage node, image data is not replicated")
 	}
 	fmt.Fprintln(out)
 }

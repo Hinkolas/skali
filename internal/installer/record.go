@@ -54,7 +54,7 @@ type Record struct {
 	// empty until known.
 	Endpoints *Endpoints `yaml:"endpoints,omitempty"`
 	TLS       *TLSConfig `yaml:"tls,omitempty"`
-	// An omitted registry backend retains the original filesystem behavior.
+	// On initialized legacy records an omitted backend identifies the filesystem migration source.
 	RegistryBackend     string `yaml:"registryBackend,omitempty"`
 	RegistryMigrationID string `yaml:"registryMigrationId,omitempty"`
 	// RegistryNode pins the installer-owned local registry volume to the

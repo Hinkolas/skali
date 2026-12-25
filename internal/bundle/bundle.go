@@ -226,17 +226,15 @@ type Production struct {
 	// single, two for asynchronous, three with quorum replication for
 	// synchronous.
 	DatabaseTier layout.Tier
-	// DatabaseStorage and RegistryStorage size the installer-owned
-	// volumes (Kubernetes quantities, for example 10Gi).
+	// Volume sizes are Kubernetes quantities. Only legacy migration
+	// sources use RegistryStorage.
 	DatabaseStorage     string
 	RegistryStorage     string
 	RegistryBackend     string
 	RegistryMigrationID string
 	// RegistryHosts carries sorted eligible host names for S3 rollout and sizing.
 	RegistryHosts []string
-	// RegistryNode pins the installer-owned local-path volume after the
-	// first reconciled initialization. Empty retains legacy
-	// capability-only placement.
+	// RegistryNode pins a legacy filesystem registry to its source host.
 	RegistryNode string
 	// ProxyProtocolTrustedIPs lists the addresses (IPs or CIDRs) of the
 	// operator's TCP load balancer in front of the edge nodes. Traefik reads

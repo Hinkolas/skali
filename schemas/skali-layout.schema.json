@@ -17,7 +17,7 @@
     },
     "nodes": {
       "type": "object",
-      "description": "Cluster hosts keyed by stable node name.",
+      "description": "The nodes must collectively cover application, database, object-storage, registry and edge.",
       "additionalProperties": {
         "type": "object",
         "required": [

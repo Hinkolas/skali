@@ -35,23 +35,23 @@ func ValidateRegistryBackend(backend string) error {
 	}
 }
 
-// ResolveRegistryBackend keeps the zero value of legacy records on local storage.
-// Once initialized even an explicit init cannot perform a storage migration.
-func ResolveRegistryBackend(requested, recorded string, initialized bool) (string, error) {
-	if err := ValidateRegistryBackend(requested); err != nil {
-		return "", err
+// ValidateRegistryInit accepts an explicit s3 from older init scripts. The
+// filesystem spelling is valid only when reading a legacy installation.
+func ValidateRegistryInit(requested string) error {
+	if requested != "" && requested != RegistryS3 {
+		return fmt.Errorf("managed registries require internal S3, remove the registry storage setting %q", requested)
 	}
+	return nil
+}
+
+// RequireRegistryS3 guards existing installations. An omitted backend on
+// an initialized cluster means filesystem, even if init now defaults to S3.
+func RequireRegistryS3(recorded string) error {
 	if err := ValidateRegistryBackend(recorded); err != nil {
-		return "", err
+		return err
 	}
-	if initialized {
-		if requested != "" && (requested == RegistryS3) != (recorded == RegistryS3) {
-			return "", fmt.Errorf("cannot change registry storage to %s during init, existing images require a migration", requested)
-		}
-		return recorded, nil
+	if recorded != RegistryS3 {
+		return fmt.Errorf("existing filesystem registry requires migration to S3. Run a coordinated skali cluster upgrade first")
 	}
-	if requested == RegistryS3 {
-		return RegistryS3, nil
-	}
-	return "", nil
+	return nil
 }

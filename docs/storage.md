@@ -25,7 +25,7 @@ applications:
 | Data | Backing | Behavior |
 | --- | --- | --- |
 | Application volumes | `local-path` | A volume pins its workload to one node; no replication or size enforcement. |
-| Managed registry | `local-path` by default, optionally internal S3 | Filesystem storage pins the registry to one node. S3 lets the pod move between registry nodes. |
+| Managed registry | Internal S3 (SeaweedFS) | Registry pods can move between registry nodes. Image redundancy depends on the storage pool. |
 | Managed databases (CNPG) | `local-path` | PostgreSQL replicates at its own layer according to the database's availability tier. |
 | Object storage (SeaweedFS) | Local hostPath disks | SeaweedFS replicates object bytes at its own layer; bucket directories live in the shared PostgreSQL pool. |
 
@@ -36,20 +36,22 @@ exceeds the limit. This is separate from persistent volume capacity.
 
 ## Managed registry storage
 
-On a new managed cluster, use `skali cluster init --registry-storage s3`
-or include this section in your init configuration.
+Every managed installation stores images in a private SeaweedFS bucket,
+even on a single server with no application buckets. Skali provisions it
+during `skali cluster init`. No storage flag or external S3 account is needed.
+Existing scripts can still specify `storage.registry: s3` or
+`--registry-storage s3`. Init rejects `filesystem`.
 
-```yaml
-storage:
-  registry: s3
-```
+The cluster must cover all five capabilities. Assign `application`, `database`,
+`object-storage`, `registry` and `edge` to the same server or distribute them
+across nodes. One storage host holds only one copy of image data.
 
-The flag takes precedence over the file. The default is `filesystem`.
 Coordinated software updates [migrate an existing filesystem registry](#migrate-a-filesystem-registry)
-to internal S3. Local development keeps its registry on disk.
+to internal S3. Re-running init, repairing the cluster or upgrading from a
+local image tar cannot perform that migration. Local development with
+`skali dev` keeps its registry on disk.
 
-S3 requires both `registry` and `object-storage` capabilities. With one
-registry host Skali runs one pod. With two or more it runs two pods on
+With one registry host Skali runs one pod. With two or more it runs two pods on
 distinct hosts. Applying a change to the set of registry hosts rolls the
 pods onto eligible nodes before draining a departing host. Keep at least
 one host with each capability.

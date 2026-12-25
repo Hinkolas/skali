@@ -6,28 +6,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestResolveRegistryBackend(t *testing.T) {
+func TestManagedRegistryStorage(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		requested, recorded string
-		initialized         bool
-		want                string
-	}{
-		{"", "", false, ""},
-		{RegistryS3, "", false, RegistryS3},
-		{"", RegistryS3, true, RegistryS3},
-		{RegistryS3, RegistryS3, true, RegistryS3},
-		{RegistryFilesystem, "", true, ""},
-		{"", "", true, ""},
-	} {
-		got, err := ResolveRegistryBackend(tc.requested, tc.recorded, tc.initialized)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, got)
+	require.NoError(t, ValidateRegistryInit(""))
+	require.NoError(t, ValidateRegistryInit(RegistryS3))
+	require.ErrorContains(t, ValidateRegistryInit(RegistryFilesystem), "internal S3")
+	for _, recorded := range []string{"", RegistryFilesystem} {
+		require.NoError(t, ValidateRegistryBackend(recorded))
+		require.ErrorContains(t, RequireRegistryS3(recorded), "migration")
 	}
-	_, err := ResolveRegistryBackend(RegistryS3, "", true)
-	require.ErrorContains(t, err, "migration")
-	_, err = ResolveRegistryBackend(RegistryFilesystem, RegistryS3, true)
-	require.ErrorContains(t, err, "migration")
-	_, err = ResolveRegistryBackend("", "unknown", true)
-	require.ErrorContains(t, err, "unknown registry backend")
+	require.NoError(t, RequireRegistryS3(RegistryS3))
+	require.ErrorContains(t, RequireRegistryS3("unknown"), "unknown registry backend")
 }

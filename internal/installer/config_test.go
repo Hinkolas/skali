@@ -167,6 +167,8 @@ skalid:
 	config, err = ParseInitConfig([]byte(base + "storage:\n  registry: s3\n"))
 	require.NoError(t, err)
 	require.Equal(t, "s3", config.Storage.Registry)
+	_, err = ParseInitConfig([]byte(base + "storage:\n  registry: filesystem\n"))
+	require.ErrorContains(t, err, "internal S3")
 	_, err = ParseInitConfig([]byte(base + "storage:\n  registry: unknown\n"))
 	require.ErrorContains(t, err, "storage.registry")
 }

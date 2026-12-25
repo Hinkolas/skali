@@ -194,8 +194,11 @@ sudo skali cluster plan
 sudo skali cluster apply --wait
 ```
 
-Nodes declare capabilities (`application`, `database`, `edge`, ...) and Skali
-places workloads accordingly. Join servers the same way for a highly
+Across the cluster, assign all five capabilities (`application`, `database`,
+`object-storage`, `registry` and `edge`). A single server needs all five.
+Skali stores images in [internal S3](docs/storage.md#managed-registry-storage)
+even on one server, where image data has a single copy.
+Join servers the same way for a highly
 available control plane. See [enrollment and recovery](docs/enrollment.md).
 
 </details>

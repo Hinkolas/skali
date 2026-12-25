@@ -87,6 +87,8 @@ func TestRegistryConvergeRequiresMatchingJournal(t *testing.T) {
 	setPhase(clusterstate.RegistryCopying)
 	require.Error(t, a.checkRegistryBackend(ctx, layout.RegistryFilesystem, ""))
 	require.Error(t, a.checkRegistryBackend(ctx, layout.RegistryS3, id))
+	setPhase(clusterstate.RegistryAborted)
+	require.ErrorContains(t, a.checkRegistryBackend(ctx, layout.RegistryS3, ""), "aborted")
 	setPhase(clusterstate.RegistryComplete)
 	require.NoError(t, a.checkRegistryBackend(ctx, layout.RegistryS3, id))
 	require.Error(t, a.checkRegistryBackend(ctx, layout.RegistryS3, uuid.NewString()))

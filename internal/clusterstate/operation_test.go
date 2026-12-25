@@ -319,7 +319,7 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 func TestS3RegistryRequiresStorageInsteadOfDataNode(t *testing.T) {
 	t.Parallel()
 	platform := PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}
-	seed := RevisionNode{ID: "seed", Name: "cp-1", Role: layout.RoleServer, Capabilities: layout.RequiredCapabilities}
+	seed := RevisionNode{ID: "seed", Name: "cp-1", Role: layout.RoleServer, Capabilities: []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}}
 	nodes := map[string]RevisionNode{seed.ID: seed}
 	require.ErrorContains(t, validateRevision(nodes, platform), "object-storage")
 	seed.Capabilities = layout.Capabilities

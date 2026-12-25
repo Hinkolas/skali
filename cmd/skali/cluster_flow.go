@@ -116,7 +116,7 @@ func runInteractiveFreshFlowMode(ctx context.Context, out *os.File, seedOnly boo
 		return nil
 	}
 	fmt.Fprintln(out)
-	return runInteractiveInit(ctx, out, reader, record, nil, nil, nil, "")
+	return runInteractiveInit(ctx, out, reader, record, nil, nil, nil)
 }
 
 // runInteractiveJoinFlow enrolls this host into an existing cluster in
@@ -243,7 +243,7 @@ func promptCapabilities(ctx context.Context, out *os.File, reader *bufio.Reader)
 	}
 	return promptSession(out, reader).MultiSelect(ctx, cliprompt.MultiSelectOptions{
 		Title:         "What should this node run?",
-		Description:   "Capabilities control workload placement.",
+		Description:   "A single server needs all five capabilities. Larger clusters can split them across nodes.",
 		Options:       options,
 		DefaultValues: append([]string(nil), layout.Capabilities...),
 		Validate: func(values []string) error {
@@ -261,10 +261,9 @@ func promptCapabilities(ctx context.Context, out *os.File, reader *bufio.Reader)
 // that point).
 func runInteractiveInit(ctx context.Context, out *os.File, reader *bufio.Reader,
 	record *installer.Record, asserted *layout.Layout, platformPreference []string,
-	edge *installer.EdgeConfig, registryBackend string) error {
+	edge *installer.EdgeConfig) error {
 	opts := installer.InitOptions{
-		RegistryBackend: registryBackend,
-		Out:             out, Layout: asserted,
+		Out: out, Layout: asserted,
 		PlatformPreference: platformPreference,
 		Edge:               edge,
 	}
@@ -311,14 +310,10 @@ func runInteractiveInit(ctx context.Context, out *os.File, reader *bufio.Reader,
 		progress.Abort()
 		return err
 	}
-	prepared, err := prepareReconciledInit(ctx, record, progress, opts.RegistryBackend)
+	prepared, err := prepareReconciledInit(ctx, record, progress)
 	if err != nil {
 		progress.Abort()
 		return err
-	}
-	if prepared != nil {
-		opts.RegistryNode = prepared.RegistryNode
-		opts.RegistryBackend = prepared.RegistryBackend
 	}
 	result, err := installer.Init(ctx, runner(), record, opts)
 	if err != nil {

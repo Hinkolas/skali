@@ -43,7 +43,7 @@ func InitConfigSchema() (*jsonschema.Schema, error) {
 	yamldoc.StampSchema(schema, InitSchemaID, "Skali installer init configuration",
 		"Cluster initialization configuration consumed by skali cluster init --config.")
 	schema.Properties["storage"].Properties["driver"].Enum = utils.AnySlice("", "local")
-	schema.Properties["storage"].Properties["registry"].Enum = utils.AnySlice(layout.RegistryFilesystem, layout.RegistryS3)
+	schema.Properties["storage"].Properties["registry"].Enum = utils.AnySlice(layout.RegistryS3)
 	preference := schema.Properties["platforms"].Properties["preference"]
 	preference.Items = &jsonschema.Schema{
 		Type: "string", Enum: utils.AnySlice(manifest.PlatformAMD64, manifest.PlatformARM64),

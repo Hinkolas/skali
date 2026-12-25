@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -15,23 +16,40 @@ import (
 	"github.com/Hinkolas/skali/internal/layout"
 )
 
-func TestRegistryPlacementByBackend(t *testing.T) {
-	t.Parallel()
-	revision := clusterstate.Revision{
-		Nodes: map[string]clusterstate.RevisionNode{
-			"a": {ID: "a", Name: "first", Capabilities: []string{layout.CapabilityRegistry}},
-			"b": {ID: "b", Name: "second", Capabilities: []string{layout.CapabilityRegistry}},
-		},
-		Platform: clusterstate.PlatformState{Enabled: true, RegistryNode: "b"},
-	}
-	host, err := registryNodeName(revision)
+func TestManagedRegistryInit(t *testing.T) {
+	now := time.Now()
+	s, err := clusterstate.NewSeedState("test", clusterstate.Node{
+		ID: "node", Name: "cp", InstallationID: "install", Role: layout.RoleServer, Capabilities: layout.Capabilities,
+	}, now)
 	require.NoError(t, err)
-	require.Equal(t, "second", host)
+	candidate, err := s.Candidate()
+	require.NoError(t, err)
+	require.NoError(t, enableManagedPlatform(s, now))
+	target, err := s.Candidate()
+	require.NoError(t, err)
+	require.True(t, target.Platform.Enabled)
+	require.Equal(t, layout.RegistryS3, target.Platform.RegistryBackend)
+	require.Empty(t, target.Platform.RegistryNode)
+	require.NoError(t, enableManagedPlatform(s, now))
+	require.Equal(t, target.ID, s.CandidateRevision)
+	_, _, err = clusterstate.FreezeCandidate(s, false, now)
+	require.NoError(t, err)
+	require.Equal(t, target.ID, s.TargetRevision)
 
-	revision.Platform = clusterstate.PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}
-	host, err = registryNodeName(revision)
-	require.NoError(t, err)
-	require.Empty(t, host)
+	legacy := target
+	legacy.Platform.RegistryBackend = ""
+	legacy.Platform.RegistryNode = "node"
+	s.Revisions[s.CandidateRevision] = legacy
+	require.ErrorContains(t, enableManagedPlatform(s, now), "migration")
+	_, err = clusterstate.BuildPlan(s, candidate, legacy, false)
+	require.ErrorContains(t, err, "S3")
+}
+
+func TestRegistryStorageFlagIsCompatibilityOnly(t *testing.T) {
+	cmd := newClusterInitCommand()
+	require.NotContains(t, cmd.UsageString(), "registry-storage")
+	require.NoError(t, cmd.ParseFlags([]string{"--registry-storage", "filesystem"}))
+	require.ErrorContains(t, cmd.RunE(cmd, nil), "internal S3")
 }
 
 func TestHostdSiblingPaths(t *testing.T) {

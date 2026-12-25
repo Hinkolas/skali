@@ -89,6 +89,7 @@ func TestLiveProfileHashStability(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	record := liveProfileRecord()
+	record.RegistryBackend = layout.RegistryS3
 	record.Edge = &EdgeConfig{ProxyProtocol: &ProxyProtocolConfig{TrustedIPs: []string{"10.0.0.2/32"}}}
 	client := fakeClientWith(liveProfileObjects()...)
 	fake := &host.Fake{FS: map[string][]byte{
@@ -122,7 +123,8 @@ func TestLiveProfileHashStability(t *testing.T) {
 			Capabilities:    layout.UnionCapabilities(expectedLayout.Nodes),
 			DatabaseTier:    topology.DatabaseTier,
 			DatabaseStorage: DefaultDatabaseStorage,
-			RegistryStorage: DefaultRegistryStorage,
+			RegistryBackend: layout.RegistryS3,
+			RegistryHosts:   expectedLayout.RegistryHosts(layout.RegistryS3),
 			// A recorded balancer reaches the edge on every reconverge
 			// (upgrade, tier apply, repair), not only at init.
 			ProxyProtocolTrustedIPs: []string{"10.0.0.2/32"},
