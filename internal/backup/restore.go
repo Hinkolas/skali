@@ -490,7 +490,7 @@ func (c *Controller) restoreComponent(ctx context.Context, scope *journal.Scope,
 // filtered (CNPG owns extensions; the tenant role cannot recreate them).
 func (c *Controller) restoreDatabase(ctx context.Context, log *journal.StepLog, bctx *backupContext, component Component) error {
 	row := bctx.row
-	identity, err := c.databaseIdentity(ctx, row.EnvironmentID, component.ServiceKey)
+	identity, err := c.databaseIdentity(ctx, row, component.ServiceKey)
 	if err != nil {
 		return err
 	}

@@ -62,7 +62,7 @@ cluster. Cluster restart has a separate opt-in described below.
 | `task test:live:kube` | Apply/prune, ownership, actual NetworkPolicy enforcement, and the platform bundle's switch of an existing Deployment to the Recreate strategy. |
 | `task test:live:observe` | Kubernetes list/watch propagation, stale state, and recovery. |
 | `task test:live:reconcile` | Environment deployment, healing, isolation, ownership, and rollout behavior, including prompt rollout handoffs while other environments keep the workers busy. |
-| `task test:live:backup` | Backup and restore Jobs: a cancel interrupts a real Job wait and removes the Job and its target Secret; a real `pg_restore` that fails halfway leaves the database as it was; a bucket restored on the pinned SeaweedFS lists exactly its snapshot's keys. |
+| `task test:live:backup` | Backup and restore Jobs: a cancel interrupts a real Job wait and removes the Job and its target Secret; a real dump and restore preserves forced RLS, tenant data, sequences and large objects, and a truncated archive rolls back; a bucket restored on the pinned SeaweedFS lists exactly its snapshot's keys. |
 | `task test:live:substrate` | All substrate scenarios, including all six bucket contracts. |
 | `task test:live:substrate:database` | User claims, system claims, pgvector, database credential rotation, the release of a dropped database, and connection exhaustion. |
 | `task test:live:substrate:bootstrap` | Cold object-store bootstrap and cold bucket provisioning. |
@@ -77,7 +77,7 @@ The database suite keeps six independently selectable fresh-fixture tests:
 | --- | --- |
 | `^TestLiveClaimProvisioning$` | Tenant/role/Secret provisioning, credential leak audit, idempotence, primary loss and recovery, release, and the surviving idle pool. |
 | `^TestLiveSystemClaimSameSubstrate$` | System claims use the same pool, tenant, credentials, and release path without touching the installer namespace. |
-| `^TestLiveVectorExtension$` | A tenant requesting pgvector can use it; a plain tenant on the same pool does not gain the extension. |
+| `^TestLiveVectorExtension$` | A tenant requesting pgvector can use it; a plain tenant on the same pool does not gain the extension. The backup login cannot connect to the neighboring database. |
 | `^TestLiveDatabaseCredentialRotation$` | Two credential rotations, overlap/retirement, actual SQL login/ownership, stable instances, leak audit, and role cleanup. |
 | `^TestLiveDroppedDatabaseWaitsForActivation$` | A database the revision dropped keeps its rows and CNPG object through claim passes and a fallback until a pass allows its release, which then tears it down. |
 | `^TestLivePoolConnectionExhaustion$` | Tenant sessions take every ordinary slot so new logins fail with 53300 while the instances stay ready and an open connection keeps answering; the connection check confirms the refusal in two rounds and opens an incident, then closes it after the sessions are released and two checks log in, without touching the pool. |

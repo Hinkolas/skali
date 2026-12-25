@@ -13,13 +13,18 @@ import (
 func TestDatabaseJobsWaitForThePool(t *testing.T) {
 	identity := databaseJobIdentity{
 		Host: "pg17-shared-rw.skali-platform.svc.cluster.local", Port: 5432, DatabaseName: "app",
-		SecretName: "credentials", PostgresImage: "postgres:17", WorkerImage: "skalid:1",
+		SecretName: "credentials", BackupSecret: "reader", PostgresImage: "postgres:17", WorkerImage: "skalid:1",
 		TargetSecret: targetSecretName, SnapshotObject: "snapshots/db.dump",
 	}
 
 	backup := renderDatabaseBackupJob("backup", "skali-platform", "id", identity)
-	require.Len(t, backup.Spec.Template.Spec.InitContainers, 1)
-	dump := backup.Spec.Template.Spec.InitContainers[0]
+	require.Len(t, backup.Spec.Template.Spec.InitContainers, 2)
+	grant, dump := backup.Spec.Template.Spec.InitContainers[0], backup.Spec.Template.Spec.InitContainers[1]
+	require.Empty(t, grant.VolumeMounts)
+	require.Contains(t, grant.Command[2], databaseGrants)
+	require.NotContains(t, dump.Command[2], "--enable-row-security")
+	require.Equal(t, databaseClientEnv(identity, "credentials"), grant.Env)
+	require.Equal(t, databaseClientEnv(identity, "reader"), dump.Env)
 	require.Equal(t, []string{"/bin/sh", "-c"}, dump.Command[:2])
 	script := dump.Command[2]
 	require.True(t, strings.HasPrefix(script, databaseReadyWait))
@@ -29,6 +34,7 @@ func TestDatabaseJobsWaitForThePool(t *testing.T) {
 	restore := renderDatabaseRestoreJob("restore", "skali-platform", "id", identity)
 	require.Len(t, restore.Spec.Template.Spec.Containers, 1)
 	client := restore.Spec.Template.Spec.Containers[0]
+	require.Equal(t, databaseClientEnv(identity, "credentials"), client.Env)
 	require.Equal(t, []string{"/bin/sh", "-c"}, client.Command[:2])
 	require.True(t, strings.HasPrefix(client.Command[2], databaseReadyWait))
 	require.Contains(t, client.Command[2], "exec pg_restore")

@@ -346,7 +346,7 @@ func TestProvisionRetiresPreviousLoginRole(t *testing.T) {
 	require.Equal(t, requeueWait, requeue, "the roles still exist")
 	require.Contains(t, fx.control.WaitingReason(fx.claim.ID), "roles dropped")
 	drop := fx.fake.scripts()[len(fx.fake.scripts())-1]
-	require.Equal(t, cnpg.DropTenantRolesSQL([]string{v3.LoginRole, tenant.RoleName}), drop)
+	require.Equal(t, cnpg.DropTenantRolesSQL([]string{v3.LoginRole, tenant.DatabaseName, tenant.RoleName}), drop)
 	require.Less(t, strings.Index(drop, v3.LoginRole), strings.Index(drop, `DROP ROLE "`+tenant.RoleName+`"`))
 	require.Contains(t, fx.fake.deleted, currentSecret)
 	delete(logins, v3.LoginRole)
@@ -364,4 +364,32 @@ func TestOutputMirrorUsernameComesFromTheSecret(t *testing.T) {
 	mirror := fx.mirror(t)
 	require.Equal(t, tenant.RoleName, string(mirror.Data["username"]))
 	require.Equal(t, fx.secret(t, tenant.CredentialSecret).Data["password"], mirror.Data["password"])
+}
+
+func TestDatabaseBackupSecretRepair(t *testing.T) {
+	fx := newSettleFixture(t)
+	tenant := fx.provisioned(t)
+	name := databaseBackupSecret(tenant.ClaimID)
+	owner := fx.mirror(t)
+	reader := fx.secret(t, name)
+	require.Equal(t, tenant.DatabaseName, string(reader.Data["username"]))
+	require.NotEqual(t, owner.Data["password"], reader.Data["password"])
+
+	// An existing database on upgrade has no backup Secret. Never return
+	// the owner's credentials or start the job with a stale password.
+	delete(fx.fake.secrets, Namespace+"/"+name)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	got, err := fx.control.DatabaseBackupSecret(ctx, *tenant)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Empty(t, got)
+	require.Positive(t, fx.control.queue.Len())
+	fx.pass(t)
+	repaired := fx.secret(t, name)
+	require.NotEqual(t, reader.Data["password"], repaired.Data["password"])
+	require.Equal(t, owner.Data, fx.mirror(t).Data)
+	fx.fake.reconcileRole(tenant.DatabaseName, repaired.ResourceVersion)
+	got, err = fx.control.DatabaseBackupSecret(context.Background(), *tenant)
+	require.NoError(t, err)
+	require.Equal(t, name, got)
 }

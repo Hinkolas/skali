@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/Hinkolas/skali/internal/claim"
 	"github.com/Hinkolas/skali/internal/dbstore"
@@ -112,9 +113,16 @@ func (c *Controller) provision(ctx context.Context, row store.DatabaseClaim) (bo
 	if err != nil {
 		return false, 0, err
 	}
-	credential, err := c.ensureCredentialSecret(ctx, row, *tenant)
+	credential, err := c.ensureCredentialSecret(ctx, row, *tenant, tenant.CredentialSecret, tenant.LoginRole)
 	if err != nil {
 		return false, 0, err
+	}
+	if row.OwnerKind == dbstore.OwnerService {
+		// This Secret stays in the platform namespace. Only the application
+		// credential above ever reaches ensureOutputMirror.
+		if _, err := c.ensureCredentialSecret(ctx, row, *tenant, databaseBackupSecret(row.ID), tenant.DatabaseName); err != nil {
+			return false, 0, err
+		}
 	}
 	wait, err := c.ensurePool(ctx, *pool, now)
 	if err != nil {
@@ -147,7 +155,7 @@ func (c *Controller) provision(ctx context.Context, row store.DatabaseClaim) (bo
 		return false, 0, err
 	}
 	if tenant.CredentialSecret != credential.Name {
-		if credential, err = c.ensureCredentialSecret(ctx, row, *tenant); err != nil {
+		if credential, err = c.ensureCredentialSecret(ctx, row, *tenant, tenant.CredentialSecret, tenant.LoginRole); err != nil {
 			return false, 0, err
 		}
 	}
@@ -189,12 +197,55 @@ func (c *Controller) ensureTenantRecord(ctx context.Context, row store.DatabaseC
 	})
 }
 
+// DatabaseBackupSecret waits for the pool to apply the backup password.
+// On an upgrade an existing claim may still be waiting for its periodic
+// repair. Wake it immediately so a missing Secret cannot block the backup
+// queue for the entire Job deadline.
+func (c *Controller) DatabaseBackupSecret(ctx context.Context, tenant store.DatabaseTenant) (string, error) {
+	name := databaseBackupSecret(tenant.ClaimID)
+	reason := "waiting for the backup credential"
+	enqueued := false
+	err := wait.PollUntilContextTimeout(ctx, time.Second, time.Minute, true, func(ctx context.Context) (bool, error) {
+		secret, err := c.deps.Cluster.GetSecret(ctx, Namespace, name)
+		if err == nil {
+			if string(secret.Data[corev1.BasicAuthUsernameKey]) != tenant.DatabaseName {
+				return false, fmt.Errorf("unexpected backup login for %s", tenant.DatabaseName)
+			}
+			cluster, err := c.deps.Cluster.GetObject(ctx, cnpg.ClusterGVR, Namespace, tenantPool(tenant))
+			if err != nil {
+				return false, err
+			}
+			var ready bool
+			ready, reason = cnpg.RoleReconciled(cluster, tenant.DatabaseName, secret.ResourceVersion)
+			if ready {
+				return true, nil
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return false, err
+		}
+		if !enqueued {
+			c.EnqueueClaim(tenant.ClaimID, reasonCheck)
+			enqueued = true
+		}
+		return false, nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("prepare backup login for %s (%s): %w", tenant.DatabaseName, reason, err)
+	}
+	return name, nil
+}
+
+// databaseBackupSecret is stable across application credential rotations.
+func databaseBackupSecret(claimID uuid.UUID) string {
+	return "dbbackup-" + claimID.String()
+}
+
 // ensureCredentialSecret creates the login role's basic-auth Secret on
 // first provisioning and returns the Secret as the cluster holds it (the
 // username is the login role, the password exists only there; neither is
 // logged or persisted elsewhere).
-func (c *Controller) ensureCredentialSecret(ctx context.Context, row store.DatabaseClaim, tenant store.DatabaseTenant) (*corev1.Secret, error) {
-	existing, err := c.deps.Cluster.GetSecret(ctx, Namespace, tenant.CredentialSecret)
+func (c *Controller) ensureCredentialSecret(ctx context.Context, row store.DatabaseClaim, tenant store.DatabaseTenant, secretName, login string) (*corev1.Secret, error) {
+	existing, err := c.deps.Cluster.GetSecret(ctx, Namespace, secretName)
 	if err == nil {
 		return existing, nil
 	}
@@ -205,12 +256,12 @@ func (c *Controller) ensureCredentialSecret(ctx context.Context, row store.Datab
 	if err != nil {
 		return nil, err
 	}
-	secret := cnpg.RenderCredentialSecret(Namespace, tenant.CredentialSecret,
-		tenantPool(tenant), tenant.LoginRole, password, claimLabels(row))
+	secret := cnpg.RenderCredentialSecret(Namespace, secretName,
+		tenantPool(tenant), login, password, claimLabels(row))
 	if _, err := c.deps.Cluster.ApplyAs(ctx, secret, kube.FieldManagerPlatform, false); err != nil {
 		return nil, fmt.Errorf("substrate: apply credential secret: %w", err)
 	}
-	applied, err := c.deps.Cluster.GetSecret(ctx, Namespace, tenant.CredentialSecret)
+	applied, err := c.deps.Cluster.GetSecret(ctx, Namespace, secretName)
 	if err != nil {
 		return nil, fmt.Errorf("substrate: read credential secret: %w", err)
 	}

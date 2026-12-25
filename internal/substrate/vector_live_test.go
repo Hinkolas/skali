@@ -153,4 +153,32 @@ func TestLiveVectorExtension(t *testing.T) {
 	var pgErr *pgconn.PgError
 	require.True(t, errors.As(err, &pgErr), "CREATE EXTENSION as the tenant role must fail, got %v", err)
 	require.Equal(t, "42501", pgErr.Code, "insufficient privilege: pgvector is not a trusted extension")
+
+	// Backup logins are fenced even when two databases share a primary
+	// and CONNECT is still granted to PUBLIC.
+	name, err := controller.DatabaseBackupSecret(ctx, *searchTenant)
+	require.NoError(t, err)
+	secret, err := client.Clientset.CoreV1().Secrets(Namespace).Get(ctx, name, metav1.GetOptions{})
+	require.NoError(t, err)
+	dsn := url.URL{Scheme: "postgresql", Host: address, Path: "/" + searchTenant.DatabaseName,
+		User: url.UserPassword(string(secret.Data["username"]), string(secret.Data["password"])), RawQuery: "sslmode=require"}
+	reader, err := pgx.Connect(ctx, dsn.String())
+	require.NoError(t, err)
+	defer reader.Close(ctx)
+	var safe bool
+	require.NoError(t, reader.QueryRow(ctx, `SELECT rolbypassrls AND NOT rolsuper
+		AND NOT pg_has_role(current_user, 'pg_read_all_data', 'MEMBER')
+		FROM pg_roles WHERE rolname = current_user`).Scan(&safe))
+	require.True(t, safe)
+	_, err = reader.Exec(ctx, "SELECT * FROM items")
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "42501", pgErr.Code, "no read access without an explicit grant")
+	dsn.Path = "/" + plainTenant.DatabaseName
+	other, err := pgx.Connect(ctx, dsn.String())
+	if other != nil {
+		other.Close(ctx)
+	}
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "28000", pgErr.Code)
+	require.Contains(t, pgErr.Message, "pg_hba.conf")
 }

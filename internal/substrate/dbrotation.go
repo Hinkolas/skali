@@ -361,13 +361,14 @@ func tenantRoleNames(tenant store.DatabaseTenant) []string {
 	if tenant.PreviousLoginRole != nil {
 		add(*tenant.PreviousLoginRole)
 	}
+	add(tenant.DatabaseName) // The backup login, if provisioned.
 	return append(names, tenant.RoleName)
 }
 
 // tenantSecretNames lists every credential Secret a tenant may hold,
 // including the one a crashed commit may have left for the next version.
 func tenantSecretNames(tenant store.DatabaseTenant) []string {
-	names := []string{tenant.CredentialSecret, credentialSecretName(tenant, tenant.CredentialVersion+1)}
+	names := []string{tenant.CredentialSecret, databaseBackupSecret(tenant.ClaimID), credentialSecretName(tenant, tenant.CredentialVersion+1)}
 	if tenant.PendingCredentialSecret != nil {
 		names = append(names, *tenant.PendingCredentialSecret)
 	}
