@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -179,7 +180,11 @@ func (h *installerHarness) writeFixture(name, content string) string {
 
 func TestClusterEndToEnd(t *testing.T) {
 	backend := os.Getenv("SKALI_TEST_REGISTRY_STORAGE")
-	require.Contains(t, []string{"", "filesystem", "s3"}, backend)
+	require.Contains(t, []string{"", "filesystem", "s3", "migrate"}, backend)
+	migrate := backend == "migrate"
+	if migrate {
+		backend = "filesystem"
+	}
 	h := newInstallerHarness(t)
 
 	// Cross-compile two builds for the VM's architecture: build A
@@ -295,7 +300,11 @@ skalid:
 		t.Helper()
 		pvc := h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "--ignore-not-found", "-o", "name")
 		if backend == "s3" {
-			require.Empty(t, strings.TrimSpace(pvc))
+			if migrate {
+				require.Contains(t, pvc, "skali-registry-data")
+			} else {
+				require.Empty(t, strings.TrimSpace(pvc))
+			}
 			h.vmOK("sudo", "grep", "-q", "^registryBackend: s3", "/var/lib/skali/installation.yaml")
 			h.vmOK("sudo", "k3s", "kubectl", "get", "secret", "skali-registry-s3", "-n", "skali-system", "-o", "name")
 		} else {
@@ -489,6 +498,12 @@ skalid:
 		"the node credential must never earn push access")
 	require.Equal(t, "404", registryStatus(nodeMinted.Token, "GET", "/v2/cache/docker.io/library/alpine/manifests/latest"),
 		"a pull-scoped node token must pass authorization and hit the absent manifest")
+
+	if migrate {
+		h.migrateRegistry(pushToken)
+		backend = "s3"
+		checkStorage()
+	}
 
 	// Join phases: the second VM first enrolls as an additional SERVER
 	// (etcd pair), is asserted and removed again (exercising drain, the
@@ -783,4 +798,51 @@ skalid:
 	statusOut, code = h.vm("sudo", "/tmp/skali", "cluster", "status")
 	require.Equal(t, 0, code, statusOut)
 	require.Contains(t, statusOut, "fresh")
+}
+
+// migrateRegistry exercises a real cached manifest and a digest-only pull
+// using the same node credential and Traefik routes as the installed CLI.
+func (h *installerHarness) migrateRegistry(token string) {
+	t := h.t
+	t.Helper()
+	const base = "http://127.0.0.1:30500/v2/cache/docker.io/library/alpine"
+	curl := func(args ...string) string {
+		t.Helper()
+		out, code := h.vm(append([]string{"curl", "-fsS", "-H", "Authorization: Bearer " + token}, args...)...)
+		require.Equal(t, 0, code, out)
+		return out
+	}
+	uid := func() string {
+		return h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "-o", "jsonpath={.metadata.uid}")
+	}
+	before := uid()
+	require.NotEmpty(t, before)
+	const config = `{"architecture":"arm64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`
+	hash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(config)))
+	headers := curl("-i", "-X", "POST", base+"/blobs/uploads/")
+	location := regexp.MustCompile(`(?im)^location: (\S+)`).FindStringSubmatch(headers)
+	require.Len(t, location, 2)
+	curl("-X", "PUT", "-H", "Content-Type: application/octet-stream", "--data", config, location[1]+"&digest="+hash)
+	const mime = "application/vnd.oci.image.manifest.v1+json"
+	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","size":%d,"digest":%q},"layers":[]}`, mime, len(config), hash)
+	curl("-X", "PUT", "-H", "Content-Type: "+mime, "--data", manifest, base+"/manifests/migrated")
+	// Scope the test DNS and trust anchor to the migrating process. No
+	// changes to the host's resolver or system trust store.
+	script := `set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$d/key" -out "$d/crt" -subj '/CN=registry.skali.e2e.test' -addext 'subjectAltName=DNS:registry.skali.e2e.test' 2>/dev/null
+k3s kubectl create secret tls skali-registry-tls -n skali-system --cert="$d/crt" --key="$d/key"
+cp /etc/hosts "$d/hosts"
+echo "$(k3s kubectl get svc traefik -n kube-system -o jsonpath='{.spec.clusterIP}') registry.skali.e2e.test" >>"$d/hosts"
+mount --bind "$d/hosts" /etc/hosts
+export SSL_CERT_FILE="$d/crt"
+/tmp/skali cluster migrate-registry --yes`
+	out := h.vmOK("sudo", "unshare", "-m", "--", "sh", "-c", script)
+	require.Contains(t, out, "Registry migration complete")
+	require.Equal(t, before, uid())
+	require.Equal(t, config, curl(base+"/blobs/"+hash))
+	require.Equal(t, manifest, curl("-H", "Accept: "+mime, base+fmt.Sprintf("/manifests/sha256:%x", sha256.Sum256([]byte(manifest)))))
+	_, code := h.vm("sudo", "/tmp/skali", "cluster", "migrate-registry", "--abort", "--yes")
+	require.NotEqual(t, 0, code)
 }

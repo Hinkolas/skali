@@ -67,12 +67,13 @@ const (
 // immutable once created; the three revision references are advanced with a
 // Kubernetes resource-version compare-and-swap by Store.Update.
 type State struct {
-	// Release observations live in a separate ConfigMap data entry. Older
+	// Release and registry journals use separate ConfigMap entries. Older
 	// coordinators rewrite state.json and would drop unfamiliar JSON fields.
-	Updates  UpdateJournal `json:"-"`
-	Version  int           `json:"version"`
-	Cluster  string        `json:"cluster"`
-	Sequence int64         `json:"sequence"`
+	RegistryMigration RegistryMigration `json:"-"`
+	Updates           UpdateJournal     `json:"-"`
+	Version           int               `json:"version"`
+	Cluster           string            `json:"cluster"`
+	Sequence          int64             `json:"sequence"`
 
 	ConvergedRevision    string `json:"convergedRevision"`
 	TargetRevision       string `json:"targetRevision,omitempty"`
@@ -244,6 +245,13 @@ func (s *State) revision(id, kind string) (Revision, error) {
 // candidate created during an in-flight apply is based on the target, so new
 // changes never discard work already authorized by the operator.
 func (s *State) EditCandidate(now time.Time, edit func(nodes map[string]RevisionNode, platform *PlatformState) error) (Revision, error) {
+	if err := s.CheckRegistryIdle(); err != nil {
+		return Revision{}, err
+	}
+	return s.editCandidate(now, edit)
+}
+
+func (s *State) editCandidate(now time.Time, edit func(nodes map[string]RevisionNode, platform *PlatformState) error) (Revision, error) {
 	baseID := s.CandidateRevision
 	if s.TargetRevision != "" && baseID == s.ConvergedRevision {
 		baseID = s.TargetRevision

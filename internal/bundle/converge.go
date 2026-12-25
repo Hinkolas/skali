@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
 	"github.com/Hinkolas/skali/internal/platform"
@@ -61,7 +62,7 @@ func Converge(ctx context.Context, client *kube.Client, profile Profile, progres
 	production := profile.Production
 
 	if production != nil {
-		if err := applier.checkRegistryBackend(ctx, production.RegistryBackend); err != nil {
+		if err := applier.checkRegistryBackend(ctx, production.RegistryBackend, production.RegistryMigrationID); err != nil {
 			return err
 		}
 	}
@@ -260,24 +261,53 @@ func StampHash(ctx context.Context, client *kube.Client, profile Profile) error 
 
 // A previous interrupted init may have created storage before publishing
 // its record. Never overlay a different backend in that case.
-func (a *Applier) checkRegistryBackend(ctx context.Context, backend string) error {
+func (a *Applier) checkRegistryBackend(ctx context.Context, backend, migrationID string) error {
 	core := a.Client.Clientset.CoreV1()
+	claim, claimErr := core.PersistentVolumeClaims(Namespace).Get(ctx, "skali-registry-data", metav1.GetOptions{})
+	if apierrors.IsNotFound(claimErr) {
+		claim = nil
+	} else if claimErr != nil {
+		return claimErr
+	}
+	// Only the coordinator's committed revision can authorize the retained
+	// PVC. Check even after retirement: losing the root ID would otherwise
+	// silently redirect S3 reads to an empty default directory.
+	state, err := (&clusterstate.Store{Client: a.Client.Clientset}).Load(ctx)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if state != nil {
+		if err := state.CheckRegistryIdle(); err != nil {
+			return err
+		}
+		m := state.RegistryMigration
+		switch m.Phase {
+		case clusterstate.RegistryComplete, clusterstate.RegistryRetired:
+			if state.Platform.RegistryBackend != layout.RegistryS3 || backend != layout.RegistryS3 || migrationID != m.ID || (claim != nil && string(claim.UID) != m.ClaimUID) {
+				return errors.New("registry migration does not match the installation or retained volume")
+			}
+			return nil
+		case clusterstate.RegistryAborted:
+			if backend != layout.RegistryS3 && claim != nil && string(claim.UID) == m.ClaimUID {
+				return nil
+			}
+		}
+	}
+	if migrationID != "" {
+		return errors.New("missing committed registry migration")
+	}
 	if backend == layout.RegistryS3 {
-		_, err := core.PersistentVolumeClaims(Namespace).Get(ctx, "skali-registry-data", metav1.GetOptions{})
-		if err == nil {
+		if claim != nil {
 			return errors.New("registry data volume already exists, migrate its images before selecting S3")
 		}
-		if !apierrors.IsNotFound(err) {
-			return err
-		}
-	} else {
-		_, err := core.Secrets(Namespace).Get(ctx, registrys3.Secret, metav1.GetOptions{})
-		if err == nil {
-			return errors.New("registry S3 credentials already exist, refusing to switch to filesystem storage")
-		}
-		if !apierrors.IsNotFound(err) {
-			return err
-		}
+		return nil
+	}
+	_, err = core.Secrets(Namespace).Get(ctx, registrys3.Secret, metav1.GetOptions{})
+	if err == nil {
+		return errors.New("registry S3 credentials already exist, refusing to switch to filesystem storage")
+	}
+	if !apierrors.IsNotFound(err) {
+		return err
 	}
 	return nil
 }

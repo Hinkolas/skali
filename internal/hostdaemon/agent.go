@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Hinkolas/skali/internal/clusterstate"
+	"github.com/Hinkolas/skali/internal/filelock"
 	"github.com/Hinkolas/skali/internal/installer"
 	"github.com/Hinkolas/skali/internal/installer/host"
 	"github.com/Hinkolas/skali/internal/layout"
@@ -84,8 +85,17 @@ func (a *Agent) Run(ctx context.Context) error {
 				config.Endpoints = append([]string(nil), discovered...)
 			}
 		}
-		if err := installer.CacheCoordinatorState(ctx, a.Runner, response); err != nil {
-			a.log("cache coordinator state failed", "error", err)
+		// The migration owns the local record until the backend and its
+		// root are published. Skip only this cache refresh, never a poll.
+		unlock, lockErr := filelock.TryShared(installer.RegistryMigrationLock)
+		if lockErr != nil {
+			a.log("lock installation record for cache refresh", "error", lockErr)
+		} else if unlock != nil {
+			err := installer.CacheCoordinatorState(ctx, a.Runner, response)
+			unlock()
+			if err != nil {
+				a.log("cache coordinator state failed", "error", err)
+			}
 		}
 		pending = a.report()
 		if response.Action.ID != "" {

@@ -281,6 +281,9 @@ func printReconciledStatus(out *os.File, status *installer.Status, all ...bool) 
 		return
 	}
 	state := status.Reconciled
+	if m := state.RegistryMigration; m.Phase != "" {
+		printStatusRow(out, style, "migration", "registry "+m.Phase+" on "+m.Owner)
+	}
 	if state.ReconciliationPaused {
 		printStatusRow(out, style, "reconcile",
 			style.BrightYellow("paused for recovery"))

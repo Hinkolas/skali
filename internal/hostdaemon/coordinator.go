@@ -303,7 +303,7 @@ func (d *CoordinatorDaemon) controlLoop(ctx context.Context, store *clusterstate
 					if state.Updates.Coordinators == nil {
 						state.Updates.Coordinators = map[string]clusterstate.CoordinatorReport{}
 					}
-					state.Updates.Coordinators[d.NodeID] = clusterstate.CoordinatorReport{Version: version.Version, LastSeen: time.Now()}
+					state.Updates.Coordinators[d.NodeID] = clusterstate.CoordinatorReport{Version: version.Version, LastSeen: time.Now(), RegistryMigration: true}
 					return nil
 				}); err != nil {
 					d.log("coordinator version report failed", "error", err)

@@ -1,0 +1,24 @@
+# skali cluster migrate-registry
+
+<!-- GENERATED COMMAND REFERENCE: edit command help and run go generate ./cmd/skali. -->
+
+Read with `skali skill read cli cluster migrate-registry`.
+[CLI overview](../../cli.md). [Workflow guide](../workflows/cluster.md): `skali skill read cli workflows cluster`.
+
+```text
+skali cluster migrate-registry [flags]
+```
+
+Run on the installation server. Pauses writes and discards unfinished uploads from the copy. Retry the same command after interruption. Before commit, --abort restores filesystem writes. Keep the original PVC until you have verified the migration.
+
+| Flag | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `--abort` | `bool` | `false` | Restore the original registry before S3 commit |
+| `--help`, `-h` | `bool` | `false` | help for migrate-registry |
+| `--hostd-bin` | `string` | `""` | Linux skali-hostd binary to install on managed nodes (source installs) (inherited) |
+| `--image-tar` | `string` | `""` | docker-save tar of the skalid image, imported into the node during init (source installs) (inherited) |
+| `--retire-source` | `bool` | `false` | Release the source host after explicit removal of its archived PVC |
+| `--verbose` | `bool` | `false` | show every recorded detail under live steps (TLS issuance fields, health snapshots) and dev proxy relay diagnostics (inherited) |
+| `--yes` | `bool` | `false` | Confirm the requested action |
+
+Mutually exclusive: `--abort`, `--retire-source`.

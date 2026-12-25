@@ -104,7 +104,10 @@ rm "$config"
 For a managed installation, upgrade and removal of a registry-only node
 and then a combined database and registry node on the disposable Lima VMs,
 run `SKALI_TEST_REGISTRY_STORAGE=s3 task test:cluster`. The default run
-checks filesystem storage.
+checks filesystem storage. Set `SKALI_TEST_REGISTRY_STORAGE=migrate` to
+start on the filesystem, migrate a cached image and verify its original
+digest, retained PVC identity and rollback boundary. The test uses a
+temporary TLS certificate and a private mount namespace for test DNS.
 
 The two-pod scenario uses the image pins from the bundle and substrate.
 It gives both pods the same upload secret and bucket-scoped credentials.

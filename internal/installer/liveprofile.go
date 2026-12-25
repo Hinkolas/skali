@@ -109,6 +109,7 @@ func LiveProfile(ctx context.Context, client *kube.Client, runner host.Runner, r
 			DatabaseStorage:         DefaultDatabaseStorage,
 			RegistryStorage:         DefaultRegistryStorage,
 			RegistryBackend:         record.RegistryBackend,
+			RegistryMigrationID:     record.RegistryMigrationID,
 			RegistryHosts:           live.RegistryHosts(record.RegistryBackend),
 			RegistryNode:            record.RegistryNode,
 			PlatformPreference:      record.PlatformPreference,

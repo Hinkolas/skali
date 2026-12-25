@@ -12,8 +12,9 @@ import (
 const UpdateJournalKey = "updates.json"
 
 type CoordinatorReport struct {
-	Version  string    `json:"version"`
-	LastSeen time.Time `json:"lastSeen"`
+	RegistryMigration bool      `json:"registryMigration,omitempty"`
+	Version           string    `json:"version"`
+	LastSeen          time.Time `json:"lastSeen"`
 }
 
 type ReleaseUpdate struct {
@@ -30,6 +31,11 @@ func decodeDocument(data map[string]string) (*State, error) {
 	state, err := decodeState(data[StateKey])
 	if err != nil {
 		return nil, err
+	}
+	if raw := data[RegistryMigrationKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &state.RegistryMigration); err != nil {
+			return nil, fmt.Errorf("decode registry migration: %w", err)
+		}
 	}
 	if raw := data[UpdateJournalKey]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &state.Updates); err != nil {

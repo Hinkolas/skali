@@ -1,6 +1,7 @@
 package clusterstate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -48,6 +49,11 @@ type Plan struct {
 }
 
 func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Plan, error) {
+	if m := state.RegistryMigration; m.Phase == RegistryComplete && target.Platform.Enabled {
+		if _, ok := target.Nodes[m.SourceNode]; !ok {
+			return Plan{}, errors.New("retire the retained registry volume before removing its host")
+		}
+	}
 	if err := validateRevision(target.Nodes, target.Platform); err != nil {
 		return Plan{}, err
 	}

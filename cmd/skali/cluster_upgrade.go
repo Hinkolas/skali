@@ -87,6 +87,11 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 	if err != nil {
 		return err
 	}
+	if status.Reconciled != nil {
+		if err := status.Reconciled.CheckRegistryIdle(); err != nil {
+			return err
+		}
+	}
 	detected := status.Host
 	switch detected.State {
 	case installer.StateServer, installer.StateAgent:

@@ -28,6 +28,7 @@ Install, maintain, and recover a Skali cluster
 - [`skali cluster init`](cluster/init.md): Initialize Skali on the joined cluster (run once on a server)
 - [`skali cluster install`](cluster/install.md): Install k3s and prepare this host as a Skali node
 - [`skali cluster join`](cluster/join.md): Join this host to an existing cluster
+- [`skali cluster migrate-registry`](cluster/migrate-registry.md): Move the managed filesystem registry to internal S3
 - [`skali cluster node`](cluster/node.md): Stage reconciled-cluster node changes
 - [`skali cluster plan`](cluster/plan.md): Preview the candidate cluster transition
 - [`skali cluster rebalance`](cluster/rebalance.md): Reconcile the current topology and optionally redistribute workloads

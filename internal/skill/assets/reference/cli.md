@@ -108,6 +108,7 @@ each link opens only that command's reference. Global flags are above.
 - [`skali cluster init`](cli/cluster/init.md): Initialize Skali on the joined cluster (run once on a server)
 - [`skali cluster install`](cli/cluster/install.md): Install k3s and prepare this host as a Skali node
 - [`skali cluster join`](cli/cluster/join.md): Join this host to an existing cluster
+- [`skali cluster migrate-registry`](cli/cluster/migrate-registry.md): Move the managed filesystem registry to internal S3
 - [`skali cluster node`](cli/cluster/node.md): Stage reconciled-cluster node changes
 - [`skali cluster node capabilities`](cli/cluster/node/capabilities.md): Stage a node capability set
 - [`skali cluster node forget`](cli/cluster/node/forget.md): Finalize an unreachable removed host without local cleanup

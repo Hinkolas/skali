@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
@@ -227,9 +228,10 @@ type Production struct {
 	DatabaseTier layout.Tier
 	// DatabaseStorage and RegistryStorage size the installer-owned
 	// volumes (Kubernetes quantities, for example 10Gi).
-	DatabaseStorage string
-	RegistryStorage string
-	RegistryBackend string
+	DatabaseStorage     string
+	RegistryStorage     string
+	RegistryBackend     string
+	RegistryMigrationID string
 	// RegistryHosts carries sorted eligible host names for S3 rollout and sizing.
 	RegistryHosts []string
 	// RegistryNode pins the installer-owned local-path volume after the
@@ -259,6 +261,9 @@ type Production struct {
 }
 
 func (p *Production) validate() error {
+	if p.RegistryMigrationID != "" && (p.RegistryBackend != layout.RegistryS3 || uuid.Validate(p.RegistryMigrationID) != nil) {
+		return errors.New("invalid registry migration ID")
+	}
 	if err := layout.ValidateRegistryBackend(p.RegistryBackend); err != nil {
 		return err
 	}
@@ -841,14 +846,18 @@ spec:
         enabled: true
         interval: 3s
         threshold: 1` + serverConfig
+		root := ""
+		if id := profile.Production.RegistryMigrationID; id != "" {
+			root = "\n        rootdirectory: /" + registrys3.MigrationRoot(id)
+		}
 		backend = fmt.Sprintf(`      s3:
         region: %s
         regionendpoint: %s
         forcepathstyle: true
         secure: false
-        bucket: %s
+        bucket: %s%s
       redirect:
-        disable: true`, registrys3.Region, platform.InternalS3Endpoint(), registrys3.Bucket)
+        disable: true`, registrys3.Region, platform.InternalS3Endpoint(), registrys3.Bucket, root)
 		// Distribution's storage health middleware wraps the unauthenticated
 		// root endpoint. Keep liveness independent of a gateway outage.
 		// Give endpoint removal a head start before SIGTERM. Distribution

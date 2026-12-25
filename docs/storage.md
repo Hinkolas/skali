@@ -47,7 +47,7 @@ storage:
 The flag takes precedence over the file. The default is `filesystem`.
 Retries, repairs and upgrades retain the recorded backend. Existing
 filesystem installations and local development keep their data on disk.
-There is no migration command yet.
+Existing managed registries can [migrate explicitly](#migrate-a-filesystem-registry).
 
 S3 requires both `registry` and `object-storage` capabilities. With one
 registry host Skali runs one pod. With two or more it runs two pods on
@@ -88,6 +88,54 @@ credentials. Inspect the `skalid` logs and the object store before retrying
 init with the same configuration. A missing bucket after initialization
 requires recovery of the store.
 
+### Migrate a filesystem registry
+
+Run this on the server that initialized the managed registry. Use a
+reconciled cluster with a pinned, bound registry PVC. Upgrade Skali and
+the host daemons first. Finish pending cluster operations, check that the
+public registry hostname resolves with a trusted certificate from the
+server, and back up the source. Keep all storage nodes available. Allow
+space for a second copy, temporary uploads and replication. The check
+requires at least twice the current registry disk usage plus 64 MiB free
+on each storage server. Other workloads may consume that space.
+
+Pause deployments, cache imports and any external garbage collection.
+Choose a maintenance window long enough to read the entire registry
+several times. Data passes through the installation server. The command
+starts the store, checks replication and capacity, and makes the old
+registry read-only. Pulls can continue except during pod replacements.
+Push, import and delete requests fail during the write pause. Restart
+unfinished uploads afterward.
+
+```sh
+sudo skali cluster migrate-registry --yes
+```
+
+Skali copies the Distribution tree under a unique prefix in the private
+bucket, excluding unfinished uploads. It checks every object's SHA-256,
+then reads tags, revisions and their content through a separate read-only
+registry. It tests the stable node and public routes before committing
+S3 and enabling writes. The original PVC remains bound.
+
+Use `sudo skali cluster status` to see the migration phase. The cluster
+blocks topology changes and upgrades during migration.
+
+- **Preparing or copying** — Fix the cause and repeat the same command.
+  It rechecks previously copied objects. To restore filesystem writes,
+  run `sudo skali cluster migrate-registry --abort --yes`. If interrupted
+  while aborting, repeat the abort. Skali leaves the abandoned prefix
+  untouched. A new migration uses another prefix, so budget for these
+  bytes until you can reclaim them safely.
+- **Committed** — Repeat the migration command to finish the rollout.
+  The cluster has selected S3 and may already have accepted new writes.
+  Rollback to the old PVC is blocked. Recover the S3 store if necessary.
+- **Complete** — Check pulls from a fresh client and test a push. Keep
+  the old PVC and its host until the migration is accepted. If you have
+  archived the old volume and deliberately removed the
+  `skali-system/skali-registry-data` PVC, run
+  `sudo skali cluster migrate-registry --retire-source --yes` to release
+  the host for removal. This command never deletes the claim for you.
+
 ## Resizing
 
 Skali rejects a reduction in a declared volume size before deployment.
@@ -98,7 +146,7 @@ The host disk's free space limits what can actually be stored.
 ## Removed storage backend
 
 Longhorn is no longer supported. The storage-driver prompt, CLI flag,
-registry storage migration command, and automatic iSCSI prerequisite
+Longhorn migration command, and automatic iSCSI prerequisite
 installation have been removed. Older init files declaring `storage.driver:
 local` still work; new configurations can omit the block. An installation
 record selecting another driver is refused before initialization or bundle

@@ -22,6 +22,12 @@ A single storage node still has one copy of image data. The default is
 `filesystem`. Upgrades retain the choice, and init cannot migrate existing
 images.
 
+For a reconciled filesystem registry, use `cluster migrate-registry --yes`
+on the installation server during a write pause. Back up the source first.
+Repeat to resume. Use `--abort --yes` only before commit. After commit,
+repair forward on S3. Keep the source PVC until verified and archived.
+After explicit PVC removal, `--retire-source --yes` releases its host.
+
 `cluster token` issues a join invitation; `token list` and `token revoke`
 inspect/revoke invitations. `cluster join` accepts `--token`, `--token-file`
 (`-` for stdin), or `SKALI_JOIN_TOKEN`, and can resume saved enrollment.

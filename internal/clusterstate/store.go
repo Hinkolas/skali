@@ -210,6 +210,15 @@ func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, 
 			return err
 		}
 		configMap.Data[UpdateJournalKey] = string(journal)
+		if state.RegistryMigration.ID != "" {
+			migration, err := json.Marshal(state.RegistryMigration)
+			if err != nil {
+				return err
+			}
+			configMap.Data[RegistryMigrationKey] = string(migration)
+		} else {
+			delete(configMap.Data, RegistryMigrationKey)
+		}
 		if _, err := s.Client.CoreV1().ConfigMaps(Namespace).
 			Update(ctx, configMap, metav1.UpdateOptions{}); err != nil {
 			return err

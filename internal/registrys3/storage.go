@@ -23,6 +23,9 @@ const (
 	HTTPSecret = "REGISTRY_HTTP_SECRET"
 )
 
+// MigrationRoot isolates retries from abandoned or older migrations.
+func MigrationRoot(id string) string { return "migrations/" + id }
+
 type Gateway interface {
 	ServiceAddress(context.Context, string, string, int) (string, error)
 }
@@ -30,21 +33,9 @@ type Gateway interface {
 // Check must succeed as the registry identity, including on a previously
 // initialized cluster where the existence of the Secret proves nothing.
 func Check(ctx context.Context, gateway Gateway, access, key string) error {
-	if access == "" || key == "" {
-		return errors.New("missing registry S3 credentials")
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	address, err := gateway.ServiceAddress(ctx, platform.Namespace, platform.S3Service, platform.S3Port)
-	if err != nil {
-		return err
-	}
-	client, err := minio.New(address, &minio.Options{
-		Transport:    http.DefaultTransport,
-		Creds:        credentials.NewStaticV4(access, key, ""),
-		Region:       Region,
-		BucketLookup: minio.BucketLookupPath,
-	})
+	client, err := Open(ctx, gateway, access, key)
 	if err != nil {
 		return err
 	}
@@ -52,4 +43,21 @@ func Check(ctx context.Context, gateway Gateway, access, key string) error {
 		return obj.Err
 	}
 	return ctx.Err()
+}
+
+// Open connects using only the dedicated registry identity.
+func Open(ctx context.Context, gateway Gateway, access, key string) (*minio.Client, error) {
+	if access == "" || key == "" {
+		return nil, errors.New("missing registry S3 credentials")
+	}
+	address, err := gateway.ServiceAddress(ctx, platform.Namespace, platform.S3Service, platform.S3Port)
+	if err != nil {
+		return nil, err
+	}
+	return minio.New(address, &minio.Options{
+		Transport:    http.DefaultTransport,
+		Creds:        credentials.NewStaticV4(access, key, ""),
+		Region:       Region,
+		BucketLookup: minio.BucketLookupPath,
+	})
 }

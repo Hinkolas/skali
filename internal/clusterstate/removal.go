@@ -56,6 +56,9 @@ func StageNodeRemoval(state *State, name string, now time.Time) (bool, error) {
 		// installation that still needs it, including an in-flight target.
 		committed := state.Revisions[state.ConvergedRevision].Platform
 		target := state.Revisions[state.TargetRevision].Platform
+		if m := state.RegistryMigration; m.Phase == RegistryComplete && m.SourceNode == node.ID {
+			return errors.New("retire the retained registry volume before removing its host")
+		}
 		if node.ID == committed.RegistryNode || node.ID == target.RegistryNode || node.ID == platform.RegistryNode {
 			return errors.New("the node holds the registry's local data; registry migration is not implemented")
 		}

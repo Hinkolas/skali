@@ -181,7 +181,7 @@ func TestInterruptedRegistryInitRefusesBackendSwitch(t *testing.T) {
 		{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: registrys3.Secret, Namespace: Namespace}}, layout.RegistryS3, layout.RegistryFilesystem},
 	} {
 		a := Applier{Client: &kube.Client{Clientset: k8sfake.NewSimpleClientset(tc.storage)}}
-		require.NoError(t, a.checkRegistryBackend(t.Context(), tc.original))
-		require.ErrorContains(t, a.checkRegistryBackend(t.Context(), tc.change), "already exist")
+		require.NoError(t, a.checkRegistryBackend(t.Context(), tc.original, ""))
+		require.ErrorContains(t, a.checkRegistryBackend(t.Context(), tc.change, ""), "already exist")
 	}
 }

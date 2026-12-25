@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	RegistryMigrationLock  = StateDir + "/registry-migration.lock"
 	HostdBinaryPath        = "/usr/local/libexec/skali-hostd"
 	HostdAgentUnit         = "skali-node-agent.service"
 	HostdCoordinatorUnit   = "skali-coordinator.service"

@@ -141,8 +141,9 @@ hand (`kubectl delete namespace skali-<environment-id>`); skalid logs
 ## Filesystem registry storage pins one node
 
 The default managed registry uses a local-path volume pinned to its node.
-`skali cluster node remove` refuses to remove that node. Keep it in the
-cluster until a registry relocation workflow is available.
+`skali cluster node remove` protects the data node until an explicit
+[registry migration and source retirement](storage.md#migrate-a-filesystem-registry).
+Migration requires a reconciled installation and a write pause.
 New clusters can opt into [internal S3 storage](storage.md#managed-registry-storage).
 The registry runs on two distinct nodes when two or more have the registry
 capability. Both replicas depend on the same object store and metadata

@@ -238,6 +238,7 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 	record.Endpoints = &Endpoints{API: opts.Endpoints.API, Registry: opts.Endpoints.Registry}
 	record.TLS = &TLSConfig{IssuerEmail: opts.TLS.IssuerEmail, ACMEServer: opts.TLS.ACMEServer}
 	record.RegistryBackend = backend
+	record.RegistryMigrationID = previous.RegistryMigrationID
 	record.RegistryNode = opts.RegistryNode
 	record.PlatformPreference = platformPreference
 	record.Edge = edgeConfig
@@ -267,6 +268,7 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 			DatabaseStorage:         DefaultDatabaseStorage,
 			RegistryStorage:         DefaultRegistryStorage,
 			RegistryBackend:         backend,
+			RegistryMigrationID:     record.RegistryMigrationID,
 			RegistryHosts:           live.RegistryHosts(backend),
 			RegistryNode:            opts.RegistryNode,
 			PlatformPreference:      platformPreference,

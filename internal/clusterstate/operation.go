@@ -36,6 +36,9 @@ const maxParallelAgents = 4
 // resumable operation journal. Repeating it while that same target is active
 // returns the existing operation.
 func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan, Operation, error) {
+	if err := state.CheckRegistryIdle(); err != nil {
+		return Plan{}, Operation{}, err
+	}
 	if state.CurrentOperation != "" {
 		operation, ok := state.Operations[state.CurrentOperation]
 		if !ok {
@@ -469,6 +472,9 @@ const HeartbeatWindow = 2 * time.Minute
 // Updatable reports why a version change cannot start right now, or nil:
 // the Studio shows the reason and disables the button before anyone asks.
 func Updatable(state *State, now time.Time) error {
+	if err := state.CheckRegistryIdle(); err != nil {
+		return err
+	}
 	if state.CurrentOperation != "" {
 		return ErrOperationActive
 	}

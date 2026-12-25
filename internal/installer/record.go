@@ -55,7 +55,8 @@ type Record struct {
 	Endpoints *Endpoints `yaml:"endpoints,omitempty"`
 	TLS       *TLSConfig `yaml:"tls,omitempty"`
 	// An omitted registry backend retains the original filesystem behavior.
-	RegistryBackend string `yaml:"registryBackend,omitempty"`
+	RegistryBackend     string `yaml:"registryBackend,omitempty"`
+	RegistryMigrationID string `yaml:"registryMigrationId,omitempty"`
 	// RegistryNode pins the installer-owned local registry volume to the
 	// hostname selected by the first reconciled initialization. Legacy
 	// records omit it and retain capability-only scheduling.
@@ -359,40 +360,42 @@ func (r *Record) CanonicalYAML() (string, error) {
 		return "", err
 	}
 	type canonicalRecord struct {
-		Version            string      `yaml:"version"`
-		InstallationID     string      `yaml:"installationId"`
-		Provider           string      `yaml:"provider"`
-		Cluster            string      `yaml:"cluster"`
-		Ownership          string      `yaml:"ownership"`
-		Management         string      `yaml:"management,omitempty"`
-		Node               NodeRecord  `yaml:"node"`
-		Join               *JoinRecord `yaml:"join,omitempty"`
-		Endpoints          *Endpoints  `yaml:"endpoints,omitempty"`
-		TLS                *TLSConfig  `yaml:"tls,omitempty"`
-		RegistryBackend    string      `yaml:"registryBackend,omitempty"`
-		RegistryNode       string      `yaml:"registryNode,omitempty"`
-		StorageDriver      string      `yaml:"storageDriver,omitempty"`
-		PlatformPreference []string    `yaml:"platformPreference,omitempty"`
-		Edge               *EdgeConfig `yaml:"edge,omitempty"`
-		Versions           Versions    `yaml:"versions"`
+		Version             string      `yaml:"version"`
+		InstallationID      string      `yaml:"installationId"`
+		Provider            string      `yaml:"provider"`
+		Cluster             string      `yaml:"cluster"`
+		Ownership           string      `yaml:"ownership"`
+		Management          string      `yaml:"management,omitempty"`
+		Node                NodeRecord  `yaml:"node"`
+		Join                *JoinRecord `yaml:"join,omitempty"`
+		Endpoints           *Endpoints  `yaml:"endpoints,omitempty"`
+		TLS                 *TLSConfig  `yaml:"tls,omitempty"`
+		RegistryBackend     string      `yaml:"registryBackend,omitempty"`
+		RegistryMigrationID string      `yaml:"registryMigrationId,omitempty"`
+		RegistryNode        string      `yaml:"registryNode,omitempty"`
+		StorageDriver       string      `yaml:"storageDriver,omitempty"`
+		PlatformPreference  []string    `yaml:"platformPreference,omitempty"`
+		Edge                *EdgeConfig `yaml:"edge,omitempty"`
+		Versions            Versions    `yaml:"versions"`
 	}
 	data, err := yaml.Marshal(canonicalRecord{
-		Version:            r.Version,
-		InstallationID:     r.InstallationID,
-		Provider:           r.Provider,
-		Cluster:            r.Cluster,
-		Ownership:          r.Ownership,
-		Management:         r.Management,
-		Node:               r.Node,
-		Join:               r.Join,
-		Endpoints:          r.Endpoints,
-		TLS:                r.TLS,
-		RegistryBackend:    r.RegistryBackend,
-		RegistryNode:       r.RegistryNode,
-		StorageDriver:      r.StorageDriver,
-		PlatformPreference: r.PlatformPreference,
-		Edge:               r.Edge,
-		Versions:           r.Versions,
+		Version:             r.Version,
+		InstallationID:      r.InstallationID,
+		Provider:            r.Provider,
+		Cluster:             r.Cluster,
+		Ownership:           r.Ownership,
+		Management:          r.Management,
+		Node:                r.Node,
+		Join:                r.Join,
+		Endpoints:           r.Endpoints,
+		TLS:                 r.TLS,
+		RegistryBackend:     r.RegistryBackend,
+		RegistryMigrationID: r.RegistryMigrationID,
+		RegistryNode:        r.RegistryNode,
+		StorageDriver:       r.StorageDriver,
+		PlatformPreference:  r.PlatformPreference,
+		Edge:                r.Edge,
+		Versions:            r.Versions,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode canonical installation record: %w", err)
