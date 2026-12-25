@@ -505,6 +505,10 @@ skalid:
 		checkStorage()
 	}
 
+	if backend == "s3" {
+		h.pushRegistryBlob(pushToken)
+	}
+
 	// Join phases: the second VM first enrolls as an additional SERVER
 	// (etcd pair), is asserted and removed again (exercising drain, the
 	// self node delete, and etcd member removal 2 -> 1), then re-enrolls
@@ -703,6 +707,21 @@ skalid:
 	require.Contains(t, diagnoseOut, "k3s service: active")
 	require.Contains(t, diagnoseOut, "kubernetes api: reachable")
 	require.Contains(t, diagnoseOut, "nodes: 2/2 ready")
+	if backend == "s3" {
+		require.Contains(t, diagnoseOut, "registry storage: internal S3, authenticated listing succeeded")
+		require.Contains(t, diagnoseOut, "2/2 replicas ready on ")
+		require.Contains(t, diagnoseOut, agentName)
+		require.Contains(t, diagnoseOut, "skali-registry bucket, ")
+		require.Contains(t, diagnoseOut, " live, ")
+		require.Contains(t, diagnoseOut, "replication 000, single copy")
+		require.Contains(t, diagnoseOut, "slots free, room for")
+		require.Contains(t, diagnoseOut, "filer listing succeeded")
+		require.Contains(t, diagnoseOut, "PostgreSQL pg")
+	} else {
+		require.Contains(t, diagnoseOut, "registry storage: filesystem")
+		require.Contains(t, diagnoseOut, "1/1 replicas ready on ")
+		require.NotContains(t, diagnoseOut, "registry pool")
+	}
 	require.Contains(t, statusOut, "v0.0.0-dev (current)",
 		"the topology apply must restamp the bundle hash")
 
@@ -798,6 +817,26 @@ skalid:
 	statusOut, code = h.vm("sudo", "/tmp/skali", "cluster", "status")
 	require.Equal(t, 0, code, statusOut)
 	require.Contains(t, statusOut, "fresh")
+}
+
+// A small manifest can fit entirely in filer metadata. Write a larger
+// blob so that the diagnostic has a real registry volume to measure.
+func (h *installerHarness) pushRegistryBlob(token string) {
+	t := h.t
+	t.Helper()
+	const registry = "http://127.0.0.1:30500"
+	data := strings.Repeat("skali", 256<<10)
+	file := h.writeFixture("registry-blob", data)
+	auth := "Authorization: Bearer " + token
+	headers, code := h.vm("curl", "-fsSi", "-H", auth, "-X", "POST", registry+"/v2/cache/docker.io/library/alpine/blobs/uploads/")
+	require.Equal(t, 0, code, headers)
+	location := regexp.MustCompile(`(?im)^location: (\S+)`).FindStringSubmatch(headers)
+	require.Len(t, location, 2)
+	upload := strings.TrimPrefix(location[1], registry)
+	require.True(t, strings.HasPrefix(upload, "/v2/"))
+	out, code := h.vm("curl", "-fsS", "-X", "PUT", "-H", auth, "-H", "Content-Type: application/octet-stream",
+		"--data-binary", "@"+file, registry+upload+fmt.Sprintf("&digest=sha256:%x", sha256.Sum256([]byte(data))))
+	require.Equal(t, 0, code, out)
 }
 
 // migrateRegistry exercises a real cached manifest and a digest-only pull

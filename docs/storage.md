@@ -74,12 +74,6 @@ the `skali-registry-s3` Secret in `skali-system`. The registry only receives
 its bucket-scoped credentials and a separate upload signing secret. During
 key rotation the old key remains valid until all pods using it have exited.
 
-With one storage node, disk loss can still destroy every image. Two storage
-nodes allow two copies of the bytes once replication has converged. With
-three or more, SeaweedFS also uses three masters. Check the health of the
-shared PostgreSQL pool separately. It holds the directory metadata needed
-to find the images. Replication cannot recover an accidental deletion.
-
 The installer starts `skalid` first so it can provision storage even with
 no application buckets. Keep the bootstrap images accessible independently
 of this registry. If setup stalls, run `skali cluster diagnose` on a server.
@@ -87,6 +81,92 @@ The registry storage check lists the bucket using the registry's own
 credentials. Inspect the `skalid` logs and the object store before retrying
 init with the same configuration. A missing bucket after initialization
 requires recovery of the store.
+
+### Check registry health and capacity
+
+Run `sudo skali cluster diagnose` on a server. The registry storage check
+shows the backend, the ready pod count and the hosts serving requests.
+It excludes draining pods and the isolated migration preview. A failed
+authenticated listing is an error. A successful listing proves the
+registry can reach its bucket with its own credentials. To verify an
+image, pull it by digest on a node without the layers cached.
+
+For S3, two further checks warn about risks even when pulls still work.
+
+- **Registry pool** shows master readiness, the target copies per volume,
+  usage of the private bucket and replication across the entire shared
+  store. Live bytes exclude deleted data. The larger figure includes
+  data awaiting vacuum. Both count a replicated volume once. Compression can
+  make these numbers smaller than the image sizes. Small objects
+  can live in filer metadata. A missing volume report cannot establish
+  that the bucket is empty.
+- **Registry metadata** tests a directory listing, counts ready filers
+  and checks the PostgreSQL cluster backing them. Check its members and
+  replication mode even if the bootstrap database has a standby. The
+  shared pool can retain its original size as the cluster grows.
+  A single instance is a point of failure. Asynchronous replication can
+  lose recent changes during failover. Recovering the image bytes alone
+  cannot rebuild the directory that locates them.
+
+Check the number of **new volumes** the pool can place before large
+imports. It accounts for free slots on distinct servers. For example, with
+two copies and 10 free slots on one server and 2 on another, the pool can
+place 2 more volumes. Multiply by the displayed volume limit to estimate
+additional growth. Existing writable volumes may still have space even
+when this number reaches zero. The estimate changes as other buckets and
+workloads use disk.
+
+Budget for application buckets, unfinished uploads, temporary multipart
+copies and old data awaiting vacuum. Two copies of a 1 GiB layer need
+roughly 2 GiB across the storage hosts after cleanup. If a full temporary
+copy overlaps the final write, allow roughly 4 GiB during that push.
+Leave additional space on each node for its own container image cache.
+Avoid starting a migration or draining another storage host while copies
+are missing or placement changes are pending.
+
+### Plan for pull outages
+
+Registry hosts, object-storage hosts and database hosts can overlap.
+Evaluate each dependency when planning maintenance.
+
+| Topology | What to expect during a failure |
+| --- | --- |
+| One registry host | Losing the host interrupts pushes and pulls, even with replicated S3. |
+| Two registry hosts | A surviving ready pod can serve retries if storage, metadata, routing and token issuance still work. |
+| One storage host | One volume copy, master and filer. Losing the host interrupts storage access. Losing its disk can destroy every image. |
+| Two storage hosts | After replication converges, the data has two copies. There is still one master. Losing its host can interrupt pulls and the remaining host cannot place new two-copy volumes alone. |
+| Three or more storage hosts | Three masters can retain quorum after one loss. Volumes still target two copies. Verify the surviving filer and metadata database before relying on pulls. |
+
+Expect retries while Kubernetes and SeaweedFS detect a lost host. In a
+two-host test, the non-master host went offline. A bucket listing worked
+while a blob pull timed out after 20 seconds. A retry took 30 seconds and
+returned the correct digest before the host rejoined. Recovery time
+will vary with the failure and the cluster.
+
+Running containers can continue while new deployments and restarts that
+need a pull fail. A cached start does not prove registry recovery.
+Restore access to the master, filer and PostgreSQL pool, wait for the
+registry pods to become ready, then verify a cold pull and a test push.
+Replication cannot recover an accidental deletion. Keep an independent
+recovery plan for both the object data and the metadata database.
+
+### Retention and garbage collection
+
+Leave bucket expiry off. A layer can be shared by multiple manifests,
+including cached imports and rollback revisions addressed only by digest.
+Deleting objects by age can break those images. Skali does not currently
+schedule [registry retention](https://github.com/Hinkolas/skali/issues/129)
+or garbage collection.
+
+For planned [Distribution garbage collection](https://distribution.github.io/distribution/about/garbage-collection/),
+use a maintenance window outside migration, upgrades and node changes.
+Protect required digests and their child manifests. Pause imports, pushes
+and deletes, drain active uploads and verify every replica is read-only
+or stopped. Keep replacement pods from accepting writes. Run a dry run
+against the active registry root, review the candidates, then run only
+one collector for that root. Keep writes paused through the entire sweep.
+Verify cold pulls of current and rollback images before reopening writes.
+If you cannot maintain the write pause, defer collection.
 
 ### Migrate a filesystem registry
 
