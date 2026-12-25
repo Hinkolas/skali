@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -146,7 +147,8 @@ type databaseJobIdentity struct {
 	Host           string
 	Port           int32
 	DatabaseName   string
-	SecretName     string
+	SecretName     string // Application owner, for granting read access and for restore.
+	BackupSecret   string // The only credential given to pg_dump.
 	PostgresImage  string
 	WorkerImage    string
 	TargetSecret   string
@@ -173,15 +175,15 @@ func (c objectCheck) args() []string {
 	return args
 }
 
-func databaseClientEnv(identity databaseJobIdentity) []corev1.EnvVar {
+func databaseClientEnv(identity databaseJobIdentity, secret string) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{Name: "PGHOST", Value: identity.Host},
 		{Name: "PGPORT", Value: strconv.Itoa(int(identity.Port))},
 		{Name: "PGDATABASE", Value: identity.DatabaseName},
 		{Name: "PGUSER", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
-			LocalObjectReference: corev1.LocalObjectReference{Name: identity.SecretName}, Key: "username"}}},
+			LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: "username"}}},
 		{Name: "PGPASSWORD", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
-			LocalObjectReference: corev1.LocalObjectReference{Name: identity.SecretName}, Key: "password"}}},
+			LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: "password"}}},
 	}
 }
 
@@ -203,10 +205,15 @@ func renderDatabaseBackupJob(name, namespace, backupID string, identity database
 		Spec: batchv1.JobSpec{
 			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 				InitContainers: []corev1.Container{{
+					Name:    "grant-read",
+					Image:   identity.PostgresImage,
+					Command: []string{"/bin/sh", "-c", databaseReadyWait + "exec psql -X -v ON_ERROR_STOP=1 <<'SQL'\n" + databaseGrants + "\nSQL\n"},
+					Env:     databaseClientEnv(identity, identity.SecretName),
+				}, {
 					Name:         "dump",
 					Image:        identity.PostgresImage,
 					Command:      []string{"/bin/sh", "-c", databaseBackupScript},
-					Env:          databaseClientEnv(identity),
+					Env:          databaseClientEnv(identity, identity.BackupSecret),
 					VolumeMounts: []corev1.VolumeMount{workMount()},
 				}},
 				Containers: []corev1.Container{{
@@ -232,6 +239,9 @@ func renderDatabaseBackupJob(name, namespace, backupID string, identity database
 // client's own error.
 const databaseReadyWait = `for i in $(seq 1 30); do pg_isready -q && break; sleep 1; done
 `
+
+//go:embed database_grants.sql
+var databaseGrants string
 
 const databaseBackupScript = databaseReadyWait + `exec pg_dump -Fc --no-owner --no-privileges -f /work/db.dump
 `
@@ -267,7 +277,7 @@ func renderDatabaseRestoreJob(name, namespace, backupID string, identity databas
 					Name:         "restore",
 					Image:        identity.PostgresImage,
 					Command:      []string{"/bin/sh", "-c", databaseRestoreScript},
-					Env:          databaseClientEnv(identity),
+					Env:          databaseClientEnv(identity, identity.SecretName),
 					VolumeMounts: []corev1.VolumeMount{workMount()},
 				}},
 				Volumes: []corev1.Volume{{Name: workVolume,

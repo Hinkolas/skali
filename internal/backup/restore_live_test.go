@@ -23,13 +23,13 @@ import (
 )
 
 // livePostgresImage is a pool image the test cluster already holds.
-const livePostgresImage = "ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie"
+const livePostgresImage = "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie"
 
 // livePostgres runs a throwaway PostgreSQL server in namespace whose
 // "tenant" role owns two databases: app, the restore's destination, and
-// snap, which the snapshot is dumped from. It returns the in-cluster host
-// and a connection to app from the test.
-func livePostgres(t *testing.T, ctx context.Context, client *kube.Client, namespace string) (string, *pgx.Conn) {
+// db_snap, which the snapshot is dumped from. It returns the in-cluster host
+// and connections to the destination and source databases.
+func livePostgres(t *testing.T, ctx context.Context, client *kube.Client, namespace string) (string, *pgx.Conn, *pgx.Conn) {
 	t.Helper()
 	labels := map[string]string{"app": "restore-postgres"}
 	start := "initdb -D /tmp/pg -U postgres --auth=trust >/dev/null && " +
@@ -60,18 +60,34 @@ func livePostgres(t *testing.T, ctx context.Context, client *kube.Client, namesp
 	for _, statement := range []string{
 		"CREATE ROLE tenant LOGIN PASSWORD 'tenant'",
 		"CREATE DATABASE app OWNER tenant",
-		"CREATE DATABASE snap OWNER tenant",
+		"CREATE ROLE db_snap LOGIN BYPASSRLS PASSWORD 'reader'",
+		"CREATE DATABASE db_snap OWNER tenant",
 	} {
 		_, err := admin.Exec(ctx, statement)
 		require.NoError(t, err, statement)
 	}
-	snap, err := pgx.Connect(ctx, fmt.Sprintf("postgres://tenant:tenant@%s/snap?sslmode=disable", address))
+	snap, err := pgx.Connect(ctx, fmt.Sprintf("postgres://tenant:tenant@%s/db_snap?sslmode=disable", address))
 	require.NoError(t, err)
-	defer snap.Close(ctx)
-	_, err = snap.Exec(ctx, `CREATE TABLE notes (id int PRIMARY KEY, body text);
+	t.Cleanup(func() { _ = snap.Close(context.Background()) })
+	_, err = snap.Exec(ctx, `CREATE SCHEMA "Tenant Data";
+		CREATE TABLE "Tenant Data".messages (id serial PRIMARY KEY, org text);
+		INSERT INTO "Tenant Data".messages (org) VALUES ('east'), ('west'), ('west');
+		ALTER TABLE "Tenant Data".messages ENABLE ROW LEVEL SECURITY;
+		ALTER TABLE "Tenant Data".messages FORCE ROW LEVEL SECURITY;
+		CREATE POLICY isolate ON "Tenant Data".messages USING (org = current_setting('app.org', true));
+		SELECT lo_from_bytea(42001, 'large object'::bytea);
+		CREATE TABLE notes (id int PRIMARY KEY, body text);
 		INSERT INTO notes SELECT g, 'snapshot ' || g FROM generate_series(1, 100) g;
 		CREATE TABLE blobs (id int PRIMARY KEY, data text);
 		INSERT INTO blobs SELECT g, repeat(md5(g::text), 50) FROM generate_series(1, 20000) g`)
+	require.NoError(t, err)
+	// The production incident: even the owner cannot take a full dump.
+	_, err = snap.Exec(ctx, `SET row_security = off; SELECT 1 FROM "Tenant Data".messages LIMIT 0`)
+	require.ErrorContains(t, err, "row-level security")
+	_, err = client.Clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "reader"},
+		StringData: map[string]string{"username": "db_snap", "password": "reader"},
+	}, metav1.CreateOptions{})
 	require.NoError(t, err)
 	app, err := pgx.Connect(ctx, fmt.Sprintf("postgres://tenant:tenant@%s/app?sslmode=disable", address))
 	require.NoError(t, err)
@@ -86,16 +102,13 @@ func livePostgres(t *testing.T, ctx context.Context, client *kube.Client, namesp
 		StringData: map[string]string{"username": "tenant", "password": "tenant"},
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
-	return "postgres." + namespace + ".svc.cluster.local", app
+	return "postgres." + namespace + ".svc.cluster.local", app, snap
 }
 
-// TestLiveDatabaseRestoreIsOneTransaction runs the restore Job's own
-// script with a real pg_restore: a dump whose data ends early (the table
-// of contents still reads, the restore fails halfway) leaves the database
-// exactly as it was, where the restore had already dropped and recreated
-// the tables before; the complete dump restores. The snapshot's dump comes
-// from an init container in place of the download, which the worker
-// verifies on its own. Requires TEST_KUBECONFIG and TEST_DATABASE_URL.
+// TestLiveDatabaseRestoreIsOneTransaction uses the actual grant and dump
+// containers in place of a download. A truncated dump rolls back. A full
+// restore preserves both organizations, forced RLS, sequences and large
+// objects. Requires TEST_KUBECONFIG and TEST_DATABASE_URL.
 func TestLiveDatabaseRestoreIsOneTransaction(t *testing.T) {
 	config := kubetest.Config(t)
 	f := newServiceFixture(t)
@@ -105,7 +118,7 @@ func TestLiveDatabaseRestoreIsOneTransaction(t *testing.T) {
 	f.controller.deps.Kube = client
 	f.controller.cfg.JobTimeout = 5 * time.Minute
 	namespace := kubetest.Namespace(t, client.Clientset)
-	host, app := livePostgres(t, ctx, client, namespace)
+	host, app, snap := livePostgres(t, ctx, client, namespace)
 
 	content := func() (int, string, int) {
 		var notes, blobs int
@@ -125,11 +138,15 @@ func TestLiveDatabaseRestoreIsOneTransaction(t *testing.T) {
 			PostgresImage: livePostgresImage, WorkerImage: livePostgresImage,
 		}
 		job := renderDatabaseRestoreJob(name, namespace, run.ID.String(), identity)
-		snapshot := job.Spec.Template.Spec.Containers[0].DeepCopy()
-		snapshot.Name = "snapshot"
-		snapshot.Command = []string{"/bin/sh", "-c", databaseReadyWait +
-			"set -e\nPGDATABASE=snap pg_dump -Fc --no-owner --no-privileges -f /work/db.dump\n" + cut}
-		job.Spec.Template.Spec.InitContainers = []corev1.Container{*snapshot}
+		identity.DatabaseName, identity.BackupSecret = "db_snap", "reader"
+		backup := renderDatabaseBackupJob(name, namespace, run.ID.String(), identity)
+		job.Spec.Template.Spec.InitContainers = backup.Spec.Template.Spec.InitContainers
+		if cut != "" {
+			job.Spec.Template.Spec.InitContainers = append(job.Spec.Template.Spec.InitContainers, corev1.Container{
+				Name: "truncate", Image: livePostgresImage, Command: []string{"/bin/sh", "-ec", cut},
+				VolumeMounts: []corev1.VolumeMount{workMount()},
+			})
+		}
 		return scope.Step(ctx, name, "Restore "+name, func(ctx context.Context, log *journal.StepLog) error {
 			return f.controller.runJob(ctx, log, job)
 		})
@@ -145,11 +162,44 @@ func TestLiveDatabaseRestoreIsOneTransaction(t *testing.T) {
 	require.Equal(t, "live data", first)
 	require.Equal(t, 1, blobs, "the failed restore rolled back")
 
+	// Even a full read of forced-RLS data grants no write, sequence
+	// advance or owner membership. A new table needs the next grant pass.
+	var restricted bool
+	require.NoError(t, snap.QueryRow(ctx, `SELECT
+		has_table_privilege('db_snap', '"Tenant Data".messages', 'SELECT')
+		AND NOT has_table_privilege('db_snap', '"Tenant Data".messages', 'INSERT,UPDATE,DELETE,TRUNCATE')
+		AND NOT has_sequence_privilege('db_snap', '"Tenant Data".messages_id_seq', 'USAGE,UPDATE')
+		AND NOT pg_has_role('tenant', 'db_snap', 'MEMBER')
+		AND NOT pg_has_role('db_snap', 'tenant', 'MEMBER')`).Scan(&restricted))
+	require.True(t, restricted)
+	_, err = snap.Exec(ctx, "CREATE TABLE later (id int); INSERT INTO later VALUES (42)")
+	require.NoError(t, err)
 	require.NoError(t, restore("complete", ""))
+	var id int
+	var data string
+	require.NoError(t, app.QueryRow(ctx, "SELECT id, convert_from(lo_get(42001), 'UTF8') FROM later").Scan(&id, &data))
+	require.Equal(t, 42, id)
+	require.Equal(t, "large object", data)
 	notes, first, blobs = content()
 	require.Equal(t, 100, notes)
 	require.Equal(t, "snapshot 1", first)
 	require.Equal(t, 20000, blobs)
+
+	// A successful restore must contain both organizations and reapply
+	// forced RLS even to the target owner.
+	for _, tc := range []struct {
+		org  string
+		want int
+	}{{"", 0}, {"east", 1}, {"west", 2}} {
+		var n int
+		_, err := app.Exec(ctx, "SELECT set_config('app.org', $1, false)", tc.org)
+		require.NoError(t, err)
+		require.NoError(t, app.QueryRow(ctx, `SELECT count(*) FROM "Tenant Data".messages`).Scan(&n))
+		require.Equal(t, tc.want, n)
+	}
+	var next int
+	require.NoError(t, app.QueryRow(ctx, `INSERT INTO "Tenant Data".messages(org) VALUES ('west') RETURNING id`).Scan(&next))
+	require.Equal(t, 4, next)
 }
 
 // liveSeaweed runs a single SeaweedFS server, the pinned image the

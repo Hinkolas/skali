@@ -36,6 +36,9 @@ type Deps struct {
 	// for backups and restores, and the restore fence. Nil disables bucket
 	// components with a visible error.
 	Buckets BucketAccess
+	// DatabaseBackupSecret waits for the dedicated dump login. Restores
+	// only require the target application's credentials.
+	DatabaseBackupSecret func(context.Context, store.DatabaseTenant) (string, error)
 	// Enqueue pokes the environment reconciler; restore uses it to stop and
 	// resume the environment around data movement.
 	Enqueue func(environmentID uuid.UUID)

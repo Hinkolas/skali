@@ -45,6 +45,7 @@ type Role struct {
 	// DisablePassword sets the role's password to NULL: a tenant's owner
 	// role once it no longer logs in.
 	DisablePassword bool
+	BypassRLS       bool
 }
 
 // ClusterSpec is the desired shape of one pool.
@@ -96,6 +97,9 @@ func RenderCluster(spec ClusterSpec) *unstructured.Unstructured {
 			}
 			entry["inRoles"] = members
 		}
+		if role.BypassRLS {
+			entry["bypassrls"] = true
+		}
 		if role.DisablePassword {
 			entry["disablePassword"] = true
 		}
@@ -142,6 +146,13 @@ func RenderCluster(spec ClusterSpec) *unstructured.Unstructured {
 	// check's login over the local socket.
 	postgresql := map[string]any{
 		"pg_ident": []any{probeIdentMap},
+		// Only backup logins use the db_ prefix. Match the database name
+		// exactly and reject every other destination before CNPG's default
+		// password rule, including while a claim is being removed.
+		"pg_hba": []any{
+			"hostssl sameuser /^db_ all scram-sha-256",
+			"host all /^db_ all reject",
+		},
 	}
 	if len(spec.Parameters) > 0 {
 		parameters := make(map[string]any, len(spec.Parameters))

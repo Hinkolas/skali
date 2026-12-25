@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -32,16 +33,26 @@ func (c *Controller) ensurePool(ctx context.Context, pool store.DatabaseCluster,
 	// The access policy converges first: it does not depend on the memory
 	// budget below, and a released environment must not stay admitted (nor
 	// a new holder stay blocked) while the pool waits for node memory.
-	if err := c.ensurePoolAccess(ctx, pool); err != nil {
+	claims, err := c.ensurePoolAccess(ctx, pool)
+	if err != nil {
 		return 0, err
 	}
 	tenants, err := c.deps.DB.ListManagedClusterTenants(ctx, pool.ID)
 	if err != nil {
 		return 0, err
 	}
-	roles := make([]cnpg.Role, 0, len(tenants)+1)
+	services := make(map[uuid.UUID]bool, len(claims))
+	for _, row := range claims {
+		services[row.ID] = row.OwnerKind == dbstore.OwnerService
+	}
+	roles := make([]cnpg.Role, 0, 2*len(tenants)+1)
 	for _, tenant := range tenants {
 		roles = append(roles, tenantRoles(tenant, now)...)
+		if services[tenant.ClaimID] {
+			// The login must match its database for the sameuser HBA rule.
+			roles = append(roles, cnpg.Role{Name: tenant.DatabaseName, Login: true,
+				SecretName: databaseBackupSecret(tenant.ClaimID), BypassRLS: true})
+		}
 	}
 	// The connection check logs in as an ordinary role of its own; see
 	// connections.go.
@@ -141,22 +152,22 @@ func tenantRoles(tenant store.DatabaseTenant, now time.Time) []cnpg.Role {
 // the environments holding a claim placed on it (plus the operator, the
 // platform namespace, and skalid's probe sources). Serialised with the S3
 // policy: see accessMu.
-func (c *Controller) ensurePoolAccess(ctx context.Context, pool store.DatabaseCluster) error {
+func (c *Controller) ensurePoolAccess(ctx context.Context, pool store.DatabaseCluster) ([]store.DatabaseClaim, error) {
 	c.accessMu.Lock()
 	defer c.accessMu.Unlock()
 	claims, err := c.deps.DB.ListClusterClaims(ctx, pool.ID)
 	if err != nil {
-		return fmt.Errorf("substrate: list holders of pool %s: %w", pool.Name, err)
+		return nil, fmt.Errorf("substrate: list holders of pool %s: %w", pool.Name, err)
 	}
 	peers, err := c.accessPeers(ctx, holderEnvironments(claims, nil))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	policy := cnpg.RenderAccessPolicy(Namespace, pool.Name, peers)
 	if _, err := c.deps.Cluster.ApplyAs(ctx, policy, kube.FieldManagerPlatform, false); err != nil {
-		return fmt.Errorf("substrate: apply pool %s access policy: %w", pool.Name, err)
+		return nil, fmt.Errorf("substrate: apply pool %s access policy: %w", pool.Name, err)
 	}
-	return nil
+	return claims, nil
 }
 
 // ensurePoolNodePort gives a dev pool its loopback NodePort Service. An

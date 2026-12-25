@@ -273,3 +273,18 @@ func splitPostgresRef(t *testing.T, ref string) (string, [2]int, string) {
 	require.NoError(t, err, ref)
 	return repository, [2]int{major, minor}, variant
 }
+
+func TestRenderBackupLogin(t *testing.T) {
+	spec := clusterSpec()
+	spec.Roles = append(spec.Roles, Role{Name: "db_data_abcd1234", Login: true,
+		SecretName: "backup", BypassRLS: true})
+	object := RenderCluster(spec).Object
+	roles, _, err := unstructured.NestedSlice(object, "spec", "managed", "roles")
+	require.NoError(t, err)
+	require.NotContains(t, roles[0], "bypassrls")
+	require.Equal(t, true, roles[1].(map[string]any)["bypassrls"])
+	require.NotContains(t, roles[1], "inRoles")
+	rules, _, err := unstructured.NestedStringSlice(object, "spec", "postgresql", "pg_hba")
+	require.NoError(t, err)
+	require.Equal(t, []string{"hostssl sameuser /^db_ all scram-sha-256", "host all /^db_ all reject"}, rules)
+}

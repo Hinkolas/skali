@@ -390,7 +390,7 @@ func (c *Controller) openServiceBucket(ctx context.Context, environmentID uuid.U
 // bytes never transit the daemon.
 func (c *Controller) backupDatabase(ctx context.Context, log *journal.StepLog, bctx *backupContext, component *Component) error {
 	row := bctx.row
-	identity, err := c.databaseIdentity(ctx, row.EnvironmentID, component.ServiceKey)
+	identity, err := c.databaseIdentity(ctx, row, component.ServiceKey)
 	if err != nil {
 		return err
 	}
@@ -423,8 +423,8 @@ func (c *Controller) backupDatabase(ctx context.Context, log *journal.StepLog, b
 
 // databaseIdentity resolves a database service's tenant connection facts
 // and the pool's pinned image (which carries the matching pg_dump).
-func (c *Controller) databaseIdentity(ctx context.Context, environmentID uuid.UUID, serviceKey string) (databaseJobIdentity, error) {
-	claim, err := c.deps.DB.LiveServiceClaim(ctx, environmentID, serviceKey)
+func (c *Controller) databaseIdentity(ctx context.Context, row *store.Backup, serviceKey string) (databaseJobIdentity, error) {
+	claim, err := c.deps.DB.LiveServiceClaim(ctx, row.EnvironmentID, serviceKey)
 	if err != nil {
 		return databaseJobIdentity{}, fmt.Errorf("resolve database claim for %s: %w", serviceKey, err)
 	}
@@ -436,11 +436,22 @@ func (c *Controller) databaseIdentity(ctx context.Context, environmentID uuid.UU
 	if err != nil {
 		return databaseJobIdentity{}, fmt.Errorf("resolve database cluster for %s: %w", serviceKey, err)
 	}
+	var backupSecret string
+	if row.Kind == KindBackup {
+		if c.deps.DatabaseBackupSecret == nil {
+			return databaseJobIdentity{}, errors.New("database backup login provider unavailable")
+		}
+		backupSecret, err = c.deps.DatabaseBackupSecret(ctx, *tenant)
+		if err != nil {
+			return databaseJobIdentity{}, err
+		}
+	}
 	return databaseJobIdentity{
 		Host:          tenant.Host,
 		Port:          tenant.Port,
 		DatabaseName:  tenant.DatabaseName,
 		SecretName:    tenant.CredentialSecret,
+		BackupSecret:  backupSecret,
 		PostgresImage: cluster.Image,
 	}, nil
 }

@@ -106,6 +106,11 @@ func TestLiveClaimProvisioning(t *testing.T) {
 	require.NoError(t, err)
 	password := string(credential.Data[corev1.BasicAuthPasswordKey])
 	require.Len(t, password, 32)
+	backup, err := client.Clientset.CoreV1().Secrets(Namespace).
+		Get(ctx, databaseBackupSecret(created.ID), metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, tenant.DatabaseName, string(backup.Data["username"]))
+	require.NotEqual(t, password, string(backup.Data["password"]))
 
 	mirror, err := client.Clientset.CoreV1().Secrets(namespace.Name).
 		Get(ctx, kubernetes.OutputSecretName("databases", "data"), metav1.GetOptions{})
@@ -233,6 +238,9 @@ func TestLiveClaimProvisioning(t *testing.T) {
 	_, err = client.Clientset.CoreV1().Secrets(Namespace).
 		Get(ctx, tenant.CredentialSecret, metav1.GetOptions{})
 	require.True(t, apierrors.IsNotFound(err), "the credential Secret must be gone")
+	_, err = client.Clientset.CoreV1().Secrets(Namespace).
+		Get(ctx, databaseBackupSecret(created.ID), metav1.GetOptions{})
+	require.True(t, apierrors.IsNotFound(err), "the backup Secret must be gone")
 	_, err = client.Clientset.CoreV1().Secrets(namespace.Name).
 		Get(ctx, kubernetes.OutputSecretName("databases", "data"), metav1.GetOptions{})
 	require.True(t, apierrors.IsNotFound(err), "the output mirror must be gone")

@@ -330,9 +330,9 @@ once; there is never more than one previous login role.
 Only pods started after the rotation hold the new credentials. Anything
 that fetched them earlier must fetch them again: a `skali dev` host run
 picks them up at its next start, and a copy taken through "Reveal
-credentials" is simply stale. A backup or restore Job created before the
-rotation and still running when the window ends loses its session; the
-run fails and can be re-run.
+credentials" is simply stale. A backup preparing grants or a restore still
+using the old login when the window ends loses that session. A dump already
+running under the separate backup login is unaffected.
 
 Rotation and restore exclude each other through the environment's run
 slot: one waits for the other. A restore runs as the current login role
@@ -345,6 +345,32 @@ window, the instant the previous login role retires.
 
 Object storage rotates the same way, with a keypair instead of a login
 role; see [buckets.md](buckets.md#credential-rotation).
+
+## Backups and row-level security
+
+Each managed application database has a separate backup login. Its name
+matches the generated database name. PostgreSQL host authentication
+requires TLS and rejects connections by that login to other databases
+in the pool. Skali keeps the password in the platform namespace and
+removes the login and its Secret when the database is released.
+
+The backup Job first connects as the application owner to grant the
+backup login any missing database connection, schema usage and read
+privileges on tables, sequences and large objects. These grants persist.
+Each run checks for new objects, including those created by migrations
+and restores. Objects owned by another role may require explicit grants
+from that owner.
+
+Only the backup login receives `BYPASSRLS`. The dump includes rows from
+all tenants, even on tables with `FORCE ROW LEVEL SECURITY`. Protect the
+backup target accordingly. The application keeps its existing policies
+and privileges. Restores run as the destination owner and load the data
+before enabling row security in the same transaction.
+
+After an upgrade Skali reconciles backup logins for existing databases.
+A backup requested during that process triggers reconciliation and waits
+up to a minute for the credentials. If the login is unavailable or the
+dump cannot read all rows, the backup fails without publishing a snapshot.
 
 ## Deleting a database
 
