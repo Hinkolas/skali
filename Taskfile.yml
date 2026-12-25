@@ -244,6 +244,15 @@ tasks:
           RUN: '^TestLiveBucketContracts$'
           LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
 
+  test:live:substrate:registry:
+    desc: Exercise two authenticated registry replicas on a private SeaweedFS bucket
+    cmds:
+      - task: _test:live
+        vars:
+          PACKAGES: './internal/substrate'
+          RUN: '^TestLiveBucketContracts$/^RegistryS3$'
+          LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
+
   test:live:substrate:observation:
     desc: Run isolated SeaweedFS outage, recovery, and idle-poll coverage
     cmds:

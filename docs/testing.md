@@ -63,13 +63,28 @@ cluster. Cluster restart has a separate opt-in described below.
 | `task test:live:observe` | Kubernetes list/watch propagation, stale state, and recovery. |
 | `task test:live:reconcile` | Environment deployment, healing, isolation, ownership, and rollout behavior, including prompt rollout handoffs while other environments keep the workers busy. |
 | `task test:live:backup` | Backup and restore Jobs: a cancel interrupts a real Job wait and removes the Job and its target Secret; a real dump and restore preserves forced RLS, tenant data, sequences and large objects, and a truncated archive rolls back; a bucket restored on the pinned SeaweedFS lists exactly its snapshot's keys. |
-| `task test:live:substrate` | All substrate scenarios, including all six bucket contracts. |
+| `task test:live:substrate` | All substrate scenarios, including all seven bucket contracts. |
 | `task test:live:substrate:database` | User claims, system claims, pgvector, database credential rotation, the release of a dropped database, and connection exhaustion. |
 | `task test:live:substrate:bootstrap` | Cold object-store bootstrap and cold bucket provisioning. |
-| `task test:live:substrate:buckets` | Permissions, CORS/uploads, quota, restore fence, rotation, and destructive removal on one store. |
+| `task test:live:substrate:buckets` | Permissions, CORS/uploads, quota, registry storage, restore fence, rotation, and destructive removal on one store. |
+| `task test:live:substrate:registry` | Two authenticated Distribution pods share a private SeaweedFS bucket. Covers multi-platform pushes, cold pulls, interrupted uploads and pod replacement. |
 | `task test:live:substrate:observation` | SeaweedFS usage, outage/staleness, and recovery on its own store; idle bucket environments whose identical storage polls queue no environment pass and no substrate work. |
 | `task test:live:substrate:network` | Platform claim-holder access, denied bystanders, host NodePorts, and revocation. |
 | `task test:live:substrate:legacy` | Removal of legacy public S3 edge resources; lazily installs cert-manager. |
+
+The registry scenario uses the image pins from the bundle and substrate.
+It gives both pods the same upload secret and bucket-scoped credentials.
+The host addresses each pod through its own port-forward and rejects download
+redirects. The test verifies both platforms of an image with a shared 34 MiB
+layer, exercises concurrent writes and tag changes, and removes one pod with
+two uploads outstanding. Its peer must finish an acknowledged chunk and
+accept a fresh retry of the interrupted request.
+
+Run `task test:live:substrate:registry -- -v` to see transfer timings for
+S3 and a separate ephemeral filesystem registry. These include client and
+port-forward overhead. The test mints tokens with Skali's signer and bypasses
+ingress and the token endpoint. The single-node fixture exercises pod loss
+only. Storage-node failover needs a multi-node cluster.
 
 The database suite keeps six independently selectable fresh-fixture tests:
 
