@@ -2,15 +2,21 @@ package substrate
 
 import (
 	"context"
+	"crypto/rand"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/stretchr/testify/require"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -29,7 +35,7 @@ import (
 )
 
 // TestLiveRegistryStorage boots a store without application claims, using
-// the production registry manifests against the single-node live fixture.
+// the production registry manifests against one or two registry hosts on the live fixture.
 func TestLiveRegistryStorage(t *testing.T) {
 	config := kubetest.Config(t)
 	db := dbstore.New(store.NewStore(testdb.New(t)))
@@ -38,6 +44,16 @@ func TestLiveRegistryStorage(t *testing.T) {
 	require.NoError(t, err)
 	const ns = bundle.Namespace
 	core := client.Clientset.CoreV1()
+	nodes, err := core.Nodes().List(ctx, metav1.ListOptions{LabelSelector: layout.CapabilityLabel(layout.CapabilityRegistry) + "=true"})
+	require.NoError(t, err)
+	var hosts []string
+	for _, node := range nodes.Items {
+		hosts = append(hosts, node.Name)
+	}
+	slices.Sort(hosts)
+	budgets := client.Clientset.PolicyV1().PodDisruptionBudgets(ns)
+	_, err = budgets.Get(ctx, "skali-registry", metav1.GetOptions{})
+	require.True(t, apierrors.IsNotFound(err), "unexpected existing registry budget")
 	deployments := client.Clientset.AppsV1().Deployments(ns)
 	_, err = deployments.Get(ctx, "skali-registry", metav1.GetOptions{})
 	require.True(t, apierrors.IsNotFound(err), "live tests require a disposable cluster without a registry")
@@ -61,6 +77,7 @@ func TestLiveRegistryStorage(t *testing.T) {
 		}
 		check(deployments.Delete(ctx, "skali-registry", metav1.DeleteOptions{PropagationPolicy: &foreground}))
 		check(waitLivePods(ctx, client, ns, "app.kubernetes.io/name=skali-registry"))
+		check(budgets.Delete(ctx, "skali-registry", metav1.DeleteOptions{}))
 		check(core.ConfigMaps(ns).Delete(ctx, "skali-registry-config", metav1.DeleteOptions{}))
 		for _, name := range []string{"skali-registry-token", registrys3.Secret} {
 			check(core.Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}))
@@ -69,24 +86,27 @@ func TestLiveRegistryStorage(t *testing.T) {
 
 	key, cert, err := registrytoken.GenerateSigningKeypair()
 	require.NoError(t, err)
-	objects, err := bundle.Render(bundle.Profile{
+	profile := bundle.Profile{
 		SkalidImage: "example.org/skalid:v1", RegistryHost: bundle.RegistryInternalHost,
 		Production: &bundle.Production{
-			RegistryBackend: layout.RegistryS3, RegistryDomain: "registry.example.org", IngressHost: "api.example.org",
+			RegistryBackend: layout.RegistryS3, RegistryHosts: hosts, RegistryDomain: "registry.example.org", IngressHost: "api.example.org",
 			TokenKeyPEM: string(key), TokenCertPEM: string(cert), NodePullSecret: "test", ACMEEmail: "test@example.org",
 			Capabilities: layout.Capabilities, DatabaseTier: layout.TierSingle, DatabaseStorage: "1Gi", InstallationRecord: "test",
 		},
-	})
+	}
+	objects, err := bundle.Render(profile)
 	require.NoError(t, err)
 	applier := bundle.Applier{Client: client, PollInterval: time.Second, WaitTimeout: 2 * time.Minute}
 	var serving []unstructured.Unstructured
 	for _, obj := range objects.Registry {
 		switch obj.GetKind() {
-		case "Secret", "ConfigMap":
+		case "Secret", "ConfigMap", "PodDisruptionBudget":
 			require.NoError(t, applier.ApplyObjects(ctx, []unstructured.Unstructured{obj}))
 		case "Deployment":
-			// k3d's only node has no production placement labels.
-			unstructured.RemoveNestedField(obj.Object, "spec", "template", "spec", "nodeSelector")
+			if len(hosts) == 0 {
+				// The default single-node fixture has no production labels.
+				unstructured.RemoveNestedField(obj.Object, "spec", "template", "spec", "nodeSelector")
+			}
 			serving = append(serving, obj)
 		}
 	}
@@ -169,6 +189,9 @@ func TestLiveRegistryStorage(t *testing.T) {
 	require.NoError(t, applier.WaitRegistryStorage(ctx))
 	connect().checkImage(t, "boot", img)
 
+	checkRegistryAvailability(t, client, c, profile, applier, r, img, drive)
+	connect().checkImage(t, "boot", img)
+
 	// A store that lost its metadata must never be treated as a fresh init.
 	require.NoError(t, c.deps.Seaweed.DeleteBucket(ctx, registrys3.Bucket))
 	_, err = c.ensureRegistryStorage(ctx)
@@ -176,6 +199,128 @@ func TestLiveRegistryStorage(t *testing.T) {
 	exists, err := c.deps.Seaweed.BucketExists(ctx, registrys3.Bucket)
 	require.NoError(t, err)
 	require.False(t, exists)
+}
+
+// Exercise the actual Deployment and its budget, including the scale-down
+// that follows the departure of the second registry host.
+func checkRegistryAvailability(t *testing.T, client *kube.Client, c *Controller, profile bundle.Profile,
+	applier bundle.Applier, r registryReplica, img v1.Image, drive func(string)) {
+	t.Helper()
+	ctx := t.Context()
+	const ns = bundle.Namespace
+	core := client.Clientset.CoreV1()
+	budgets := client.Clientset.PolicyV1().PodDisruptionBudgets(ns)
+	hosts := profile.Production.RegistryHosts
+	const selector = "app.kubernetes.io/name=skali-registry"
+	readyPods := func(want int) []corev1.Pod {
+		t.Helper()
+		var result []corev1.Pod
+		require.Eventually(t, func() bool {
+			pods, err := core.Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector})
+			if err != nil || len(pods.Items) != want {
+				return false
+			}
+			for _, pod := range pods.Items {
+				if pod.DeletionTimestamp != nil || len(pod.Status.ContainerStatuses) != 1 || !pod.Status.ContainerStatuses[0].Ready {
+					return false
+				}
+			}
+			result = pods.Items
+			return true
+		}, 2*time.Minute, time.Second)
+		return result
+	}
+	if len(hosts) > 1 {
+		// The credential roll above must finish even with exactly two hosts.
+		pods := readyPods(2)
+		require.NotEqual(t, pods[0].Spec.NodeName, pods[1].Spec.NodeName)
+		t.Logf("rotated registry pair on %s and %s", pods[0].Spec.NodeName, pods[1].Spec.NodeName)
+		replica := func(pod corev1.Pod) registryReplica {
+			host := kubetest.PortForwardPod(t, kubetest.Config(t), client.Clientset, ns, pod.Name, 5000)
+			return registryReplica{host: host, token: r.token, web: r.web}
+		}
+		a, b := replica(pods[0]), replica(pods[1])
+		manifest, err := img.Manifest()
+		require.NoError(t, err)
+		layer := manifest.Layers[0]
+		blob := registryPath + "blobs/" + layer.Digest.String()
+		_, prefix := a.request(t, "GET", blob, nil, "bytes=0-511", http.StatusPartialContent)
+
+		data := make([]byte, 12<<20)
+		_, err = rand.Read(data)
+		require.NoError(t, err)
+		const offset = 11 << 20
+		header, _ := a.request(t, "PATCH", a.beginUpload(t), data[:offset], "", 202)
+		require.NotEmpty(t, header.Get("Location"))
+		evict := func(pod corev1.Pod) error {
+			return core.Pods(ns).EvictV1(ctx, &policyv1.Eviction{ObjectMeta: metav1.ObjectMeta{Name: pod.Name, Namespace: ns}})
+		}
+		require.Eventually(t, func() bool {
+			pdb, err := budgets.Get(ctx, "skali-registry", metav1.GetOptions{})
+			return err == nil && pdb.Status.ExpectedPods == 2 && pdb.Status.DisruptionsAllowed == 1
+		}, time.Minute, time.Second)
+		require.NoError(t, evict(pods[0]))
+		require.True(t, apierrors.IsTooManyRequests(evict(pods[1])), "budget must protect the surviving pod")
+		require.Eventually(t, func() bool {
+			_, err := core.Pods(ns).Get(ctx, pods[0].Name, metav1.GetOptions{})
+			return apierrors.IsNotFound(err)
+		}, time.Minute, time.Second)
+		_, suffix := b.request(t, "GET", blob, nil, "bytes=512-", http.StatusPartialContent)
+		require.Equal(t, layer.Digest.String(), contentDigest(append(prefix, suffix...)))
+		b.finishUpload(t, header.Get("Location"), data[offset:], data)
+		b.checkImage(t, "boot", img)
+		readyPods(2)
+
+		profile.Production.RegistryHosts = hosts[:1]
+		single, err := bundle.Render(profile)
+		require.NoError(t, err)
+		for _, o := range single.Registry {
+			if o.GetKind() == "Deployment" || o.GetKind() == "PodDisruptionBudget" {
+				require.NoError(t, applier.ApplyObjects(ctx, []unstructured.Unstructured{o}))
+			}
+		}
+		require.NoError(t, applier.WaitDeploymentReady(ctx, ns, "skali-registry"))
+		readyPods(1)
+		require.Eventually(t, func() bool {
+			pdb, err := budgets.Get(ctx, "skali-registry", metav1.GetOptions{})
+			return err == nil && pdb.Status.ExpectedPods == 1 && pdb.Status.DisruptionsAllowed == 1
+		}, time.Minute, time.Second)
+	}
+
+	// Lose the entire gateway, including any open S3 connections.
+	pod := readyPods(1)[0]
+	scale := func(replicas int32) {
+		t.Helper()
+		_, err := client.Clientset.AppsV1().Deployments(Namespace).UpdateScale(ctx, seaweed.AllInOneApp,
+			&autoscalingv1.Scale{ObjectMeta: metav1.ObjectMeta{Name: seaweed.AllInOneApp, Namespace: Namespace},
+				Spec: autoscalingv1.ScaleSpec{Replicas: replicas}}, metav1.UpdateOptions{})
+		require.NoError(t, err)
+	}
+	waitUnready := func() {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			p, err := core.Pods(ns).Get(ctx, pod.Name, metav1.GetOptions{})
+			return err == nil && len(p.Status.ContainerStatuses) == 1 && !p.Status.ContainerStatuses[0].Ready
+		}, 2*time.Minute, time.Second)
+	}
+	scale(0)
+	waitUnready()
+	// The dev gateway owns a single data volume. Let its previous process
+	// exit before asking the replacement to open the same files.
+	stopped, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	require.NoError(t, waitLivePods(stopped, client, Namespace, "app="+seaweed.AllInOneApp))
+	scale(1)
+	drive("recover registry gateway")
+	readyPods(1)
+
+	// Remove S3 access without stopping Distribution. The same container
+	// must leave service and recover after the controller repairs its key.
+	require.NoError(t, c.deps.Seaweed.DeleteIdentity(ctx, registrys3.Bucket))
+	waitUnready()
+	drive("recover registry access")
+	after := readyPods(1)[0]
+	require.Equal(t, pod.Status.ContainerStatuses[0].ContainerID, after.Status.ContainerStatuses[0].ContainerID)
 }
 
 func TestRegistryPreventsStoreRelease(t *testing.T) {

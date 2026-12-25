@@ -511,6 +511,25 @@ skalid:
 	require.Equal(t, 0, code, agentStatus)
 	require.Contains(t, agentStatus, "fresh")
 
+	// Exercise a registry-only host first, then one sharing database duties.
+	serverCapability, agentCapabilities := "application", "database"
+	if backend == "s3" {
+		serverCapability, agentCapabilities = "registry", "database,registry"
+	}
+	checkRegistryPods := func(want int) {
+		t.Helper()
+		if backend != "s3" {
+			return
+		}
+		require.Eventually(t, func() bool {
+			names, code := h.vm("sudo", "k3s", "kubectl", "get", "pods", "-n", "skali-system",
+				"-l", "app.kubernetes.io/name=skali-registry", "-o", "jsonpath={.items[*].spec.nodeName}")
+			hosts := strings.Fields(names)
+			return code == 0 && len(hosts) == want && (want == 1 || hosts[0] != hosts[1])
+		}, time.Minute, 2*time.Second)
+		checkStorage()
+	}
+
 	// Server enrollment uses a one-time invitation. It carries coordinator
 	// discovery hints but no k3s credential; the coordinator verifies the
 	// role and capabilities.
@@ -529,7 +548,7 @@ skalid:
 	// same token can immediately be retried with the right endpoint.
 	wrongJoinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", "https://127.0.0.1:6444", "--token-file", serverTokenFile,
-		"--role", "server", "--capabilities", "application", "--cluster", "e2e",
+		"--role", "server", "--capabilities", serverCapability, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.NotEqual(t, 0, code, wrongJoinOut)
 	require.Contains(t, wrongJoinOut, "refused the connection")
@@ -541,7 +560,7 @@ skalid:
 
 	serverJoinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", serverTokenFile,
-		"--role", "server", "--capabilities", "application", "--cluster", "e2e",
+		"--role", "server", "--capabilities", serverCapability, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.Equal(t, 0, code, serverJoinOut)
 	require.Contains(t, serverJoinOut, "pending cluster apply")
@@ -562,7 +581,8 @@ skalid:
 		"-o", "jsonpath={.metadata.labels}")
 	require.Contains(t, secondLabels, "node-role.kubernetes.io/control-plane")
 	require.Contains(t, secondLabels, "node-role.kubernetes.io/etcd")
-	require.Contains(t, secondLabels, "skali.dev/capability-application")
+	require.Contains(t, secondLabels, "skali.dev/capability-"+serverCapability)
+	checkRegistryPods(2)
 
 	statusOut, code = h.vm("sudo", "/tmp/skali", "cluster", "status")
 	require.Equal(t, 0, code, statusOut)
@@ -589,6 +609,7 @@ skalid:
 		"--yes", "--wait")
 	require.Equal(t, 0, code, serverLeave)
 	require.Contains(t, serverLeave, "cluster converged")
+	checkRegistryPods(1)
 	_, code = h.vmOn(e2eAgentVM, "test", "-e", "/usr/local/bin/k3s")
 	require.NotEqual(t, 0, code, "k3s must be gone from the leaving server VM")
 	remainingNodes := strings.TrimSpace(h.vmOK("sh", "-c",
@@ -598,14 +619,14 @@ skalid:
 	require.Equal(t, 0, code, statusOut)
 	require.Contains(t, statusOut, "skalid healthy")
 
-	// The leaver's final cleanup runs via a transient unit two seconds
-	// after the acknowledgment, so wait for the host state and the hostd
-	// binary to be gone before re-enrolling the freshly cleaned host.
+	// The transient cleanup timer is due after two seconds, but systemd
+	// can coalesce timers for up to another minute. Wait for host state and the
+	// hostd binary to disappear before re-enrolling the same host.
 	require.Eventually(t, func() bool {
 		_, stateCode := h.vmOn(e2eAgentVM, "sudo", "test", "-e", installer.StateDir)
 		_, binCode := h.vmOn(e2eAgentVM, "test", "-e", installer.HostdBinaryPath)
 		return stateCode != 0 && binCode != 0
-	}, 30*time.Second, 2*time.Second,
+	}, 90*time.Second, 2*time.Second,
 		"the removed node's self-cleanup must leave the host fresh")
 	h.vmOKOn(e2eAgentVM, "sudo", "install", "-D", "-m", "0755", "/tmp/skali-hostd",
 		installer.HostdBinaryPath)
@@ -621,7 +642,7 @@ skalid:
 
 	joinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", tokenFile,
-		"--role", "agent", "--capabilities", "database", "--cluster", "e2e",
+		"--role", "agent", "--capabilities", agentCapabilities, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.Equal(t, 0, code, joinOut)
 	require.Contains(t, joinOut, "pending cluster apply")
@@ -631,6 +652,7 @@ skalid:
 	agentApply, code := h.vm("sudo", "/tmp/skali", "cluster", "apply",
 		"--yes", "--wait")
 	require.Equal(t, 0, code, agentApply)
+	checkRegistryPods(2)
 
 	agentRecord := h.vmOKOn(e2eAgentVM, "sudo", "cat", "/var/lib/skali/installation.yaml")
 	require.Contains(t, agentRecord, "role: agent")
@@ -672,7 +694,7 @@ skalid:
 	// A repeat join with the same identity is a successful no-op.
 	repeatJoin, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", tokenFile,
-		"--role", "agent", "--capabilities", "database", "--cluster", "e2e")
+		"--role", "agent", "--capabilities", agentCapabilities, "--cluster", "e2e")
 	require.Equal(t, 0, code, repeatJoin)
 
 	// The agent host reports itself from local state without requiring the
@@ -689,6 +711,7 @@ skalid:
 	agentUninstall, code := h.vm("sudo", "/tmp/skali", "cluster", "apply",
 		"--yes", "--wait")
 	require.Equal(t, 0, code, agentUninstall)
+	checkRegistryPods(1)
 	_, code = h.vmOn(e2eAgentVM, "test", "-e", "/usr/local/bin/k3s")
 	require.NotEqual(t, 0, code, "k3s must be gone from the agent VM")
 	agentStatus, code = h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "status")

@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
 	"github.com/Hinkolas/skali/internal/layout"
@@ -550,5 +553,62 @@ func TestRegistryStorageStages(t *testing.T) {
 		profile.SkalidImage = host + "/skali/skalid:v1"
 		_, err = Render(profile)
 		require.ErrorContains(t, err, "before the managed registry")
+	}
+}
+
+func TestRegistryRolloutByHostCount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, backend string
+		hosts         []string
+		replicas      int32
+	}{
+		{"legacy", "", nil, 1},
+		{"filesystem", layout.RegistryFilesystem, nil, 1},
+		{"singleton", layout.RegistryS3, []string{"cp"}, 1},
+		{"pair", layout.RegistryS3, []string{"cp", "worker"}, 2},
+		{"spare host", layout.RegistryS3, []string{"a", "b", "c"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := productionProfile()
+			p.Production.RegistryBackend = tc.backend
+			p.Production.RegistryHosts = tc.hosts
+			objects, err := Render(p)
+			require.NoError(t, err)
+			var dep appsv1.Deployment
+			var pdb policyv1.PodDisruptionBudget
+			for _, obj := range objects.Registry {
+				switch obj.GetKind() {
+				case "Deployment":
+					require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &dep))
+				case "PodDisruptionBudget":
+					require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &pdb))
+				}
+			}
+			require.Equal(t, tc.replicas, *dep.Spec.Replicas)
+			pod := dep.Spec.Template.Spec
+			if tc.backend != layout.RegistryS3 {
+				require.Empty(t, pdb.Name)
+				require.Equal(t, appsv1.RecreateDeploymentStrategyType, dep.Spec.Strategy.Type)
+				return
+			}
+			require.Equal(t, "skali-registry", pdb.Name)
+			require.Equal(t, dep.Spec.Selector, pdb.Spec.Selector)
+			require.Equal(t, 1, pdb.Spec.MaxUnavailable.IntValue())
+			require.Equal(t, 0, dep.Spec.Strategy.RollingUpdate.MaxUnavailable.IntValue())
+			require.Equal(t, 1, dep.Spec.Strategy.RollingUpdate.MaxSurge.IntValue())
+			require.Equal(t, "/", pod.Containers[0].ReadinessProbe.HTTPGet.Path)
+			require.NotNil(t, pod.Containers[0].Lifecycle.PreStop.Sleep)
+			require.Contains(t, registryYAML(p), "draintimeout: 20s")
+			require.NotNil(t, pod.Containers[0].LivenessProbe.TCPSocket)
+			require.Equal(t, map[string]string{layout.CapabilityLabel(layout.CapabilityRegistry): "true"}, pod.NodeSelector)
+			if tc.replicas == 2 {
+				terms := pod.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+				require.Len(t, terms, 1)
+				require.Equal(t, "kubernetes.io/hostname", terms[0].TopologyKey)
+				require.Equal(t, []string{"pod-template-hash"}, terms[0].MatchLabelKeys)
+				require.Equal(t, dep.Spec.Selector, terms[0].LabelSelector)
+			}
+		})
 	}
 }

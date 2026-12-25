@@ -30,7 +30,13 @@ func PortForward(t *testing.T, config *rest.Config, namespace, selector string, 
 		t.Fatalf("build clientset: %v", err)
 	}
 	pod := readyPod(t, clientset, namespace, selector)
+	return PortForwardPod(t, config, clientset, namespace, pod, port)
+}
 
+// PortForwardPod targets a specific replica when a test needs to exercise
+// opposite sides of a failover. The caller waits for the pod to be ready.
+func PortForwardPod(t *testing.T, config *rest.Config, clientset kubernetes.Interface, namespace, pod string, port int) string {
+	t.Helper()
 	transport, upgrader, err := spdy.RoundTripperFor(config)
 	if err != nil {
 		t.Fatalf("port-forward transport: %v", err)

@@ -183,6 +183,14 @@ func TestRegistryBackendPersists(t *testing.T) {
 	profile, _, err := LiveProfile(t.Context(), fakeClientWith(liveProfileObjects()...), runner, restored)
 	require.NoError(t, err)
 	require.Equal(t, layout.RegistryS3, profile.Production.RegistryBackend)
+	require.Equal(t, []string{"cp-1"}, profile.Production.RegistryHosts)
+	peer := labeledNode("cp-2", false, layout.CapabilityRegistry)
+	peer.Labels[layout.ClusterLabel] = record.Cluster
+	objects := append(liveProfileObjects(), &peer)
+	pair, _, err := LiveProfile(t.Context(), fakeClientWith(objects...), runner, restored)
+	require.NoError(t, err)
+	require.Equal(t, []string{"cp-1", "cp-2"}, pair.Production.RegistryHosts)
+	require.NotEqual(t, bundle.Hash(profile), bundle.Hash(pair))
 	require.Empty(t, profile.Production.RegistryNode)
 	require.Equal(t, canonical, profile.Production.InstallationRecord)
 	record.RegistryBackend = "unexpected"

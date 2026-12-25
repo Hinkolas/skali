@@ -16,9 +16,11 @@ under the same release-specific schema directory as `skali.schema.json`.
 
 On a new managed cluster, `cluster init --registry-storage s3` or
 `storage.registry: s3` in the init file selects a private SeaweedFS bucket.
-It requires object-storage capability. A single storage node still has one
-copy of image data. The default is `filesystem`. Upgrades retain the choice,
-and init cannot migrate existing images.
+It requires object-storage capability. Skali runs two registry pods on
+distinct hosts when at least two nodes have the registry capability.
+A single storage node still has one copy of image data. The default is
+`filesystem`. Upgrades retain the choice, and init cannot migrate existing
+images.
 
 `cluster token` issues a join invitation; `token list` and `token revoke`
 inspect/revoke invitations. `cluster join` accepts `--token`, `--token-file`

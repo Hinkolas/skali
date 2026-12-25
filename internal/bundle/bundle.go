@@ -230,6 +230,8 @@ type Production struct {
 	DatabaseStorage string
 	RegistryStorage string
 	RegistryBackend string
+	// RegistryHosts carries sorted eligible host names for S3 rollout and sizing.
+	RegistryHosts []string
 	// RegistryNode pins the installer-owned local-path volume after the
 	// first reconciled initialization. Empty retains legacy
 	// capability-only placement.
@@ -733,28 +735,28 @@ func recordYAML(profile Profile) string {
 
 func registryYAML(profile Profile) string {
 	storage := "5Gi"
-	nodeSelector := ""
-	authConfig := ""
+	placement := ""
+	serverConfig := ""
 	tokenPrefix := ""
 	ingressSuffix := ""
 	certMount := ""
 	certVolume := ""
 	if production := profile.Production; production != nil {
 		storage = production.RegistryStorage
-		// Pin the single registry instance to a registry-capable node.
-		nodeSelector = "\n      nodeSelector:\n        " +
+		// Only nodes with the registry capability can serve images.
+		placement = "\n      nodeSelector:\n        " +
 			layout.CapabilityLabel(layout.CapabilityRegistry) + `: "true"`
 		if production.RegistryNode != "" {
 			// The local-path volume provisions on first
 			// consumption and pins to its node forever, so pod and volume
 			// must agree on the node up front.
-			nodeSelector += "\n        kubernetes.io/hostname: " + production.RegistryNode
+			placement += "\n        kubernetes.io/hostname: " + production.RegistryNode
 		}
 		// Production requires the registry token protocol: the 401
 		// challenge points clients at the token realm on the registry
 		// domain, and the registry verifies minted tokens offline against
 		// the signing certificate.
-		authConfig = "\n    auth:\n      token:\n        realm: https://" +
+		serverConfig = "\n    auth:\n      token:\n        realm: https://" +
 			production.RegistryDomain + "/token" +
 			"\n        service: " + registrytoken.Service +
 			"\n        issuer: " + registrytoken.Issuer +
@@ -788,11 +790,57 @@ spec:
           persistentVolumeClaim:
             claimName: skali-registry-data
 `
+	replicas := 1
+	annotations, budget := "", ""
 	strategy := "Recreate"
 	extra := ""
 	if profile.Production != nil && profile.Production.RegistryBackend == layout.RegistryS3 {
 		claim, mount, volume = "", "", ""
-		strategy = "RollingUpdate"
+		// Isolate revisions for anti-affinity: a surge pod can share an
+		// old pod's host, but its own peer must run on another node.
+		strategy = `RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0`
+		hosts := profile.Production.RegistryHosts
+		// A nodeSelector change on the node does not move a running pod.
+		// Roll on host changes even if the replica count stays the same.
+		hostHash := sha256.Sum256([]byte(strings.Join(hosts, ",")))
+		annotations = fmt.Sprintf("\n      annotations:\n        skali.dev/registry-placement: \"%x\"", hostHash)
+		if len(hosts) > 1 {
+			replicas = 2
+			placement += `
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              matchLabelKeys: [pod-template-hash]
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: skali-registry`
+		}
+		// Keep the budget reconciled across scale-down. Allowing one
+		// disruption protects the pair without blocking singleton drains.
+		budget = `---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: skali-registry
+  namespace: ` + Namespace + `
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: skali-registry
+`
+		serverConfig = `
+      relativeurls: true
+      draintimeout: 20s
+    health:
+      storagedriver:
+        enabled: true
+        interval: 3s
+        threshold: 1` + serverConfig
 		backend = fmt.Sprintf(`      s3:
         region: %s
         regionendpoint: %s
@@ -801,10 +849,25 @@ spec:
         bucket: %s
       redirect:
         disable: true`, registrys3.Region, platform.InternalS3Endpoint(), registrys3.Bucket)
-		extra = `          readinessProbe:
+		// Distribution's storage health middleware wraps the unauthenticated
+		// root endpoint. Keep liveness independent of a gateway outage.
+		// Give endpoint removal a head start before SIGTERM. Distribution
+		// then has 20s to finish requests inside the default 30s grace period.
+		extra = `          lifecycle:
+            preStop:
+              sleep:
+                seconds: 3
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
             tcpSocket:
               port: 5000
-            periodSeconds: 2
+            periodSeconds: 10
           envFrom:
             - secretRef:
                 name: ` + registrys3.Secret + "\n"
@@ -830,14 +893,14 @@ metadata:
   name: skali-registry
   namespace: %[1]s
 spec:
-  replicas: 1
+  replicas: %[15]d
   strategy:
     type: %[11]s
   selector:
     matchLabels:
       app.kubernetes.io/name: skali-registry
   template:
-    metadata:
+    metadata:%[16]s
       labels:
         app.kubernetes.io/name: skali-registry
     spec:%[5]s
@@ -868,8 +931,8 @@ spec:
     - port: 5000
       targetPort: 5000
       nodePort: %[3]d
-`, Namespace, RegistryImage, RegistryNodePort, claim, nodeSelector,
-		authConfig, certMount, certVolume, layout.PriorityClassCritical, backend, strategy, extra, mount, volume) + ingressSuffix
+`, Namespace, RegistryImage, RegistryNodePort, claim, placement,
+		serverConfig, certMount, certVolume, layout.PriorityClassCritical, backend, strategy, extra, mount, volume, replicas, annotations) + budget + ingressSuffix
 }
 
 // registryTokenSecretYAML renders the token trust material: skalid reads

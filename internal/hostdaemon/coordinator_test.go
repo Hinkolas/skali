@@ -8,9 +8,12 @@ import (
 	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/installer"
 	"github.com/Hinkolas/skali/internal/installer/host"
+	"github.com/Hinkolas/skali/internal/layout"
 )
 
 // addressRunner scripts the two host probes the listener resolution makes.
@@ -135,4 +138,23 @@ func TestResolveListenAddressesRefusesWithoutAddress(t *testing.T) {
 		}},
 	})
 	require.ErrorContains(t, err, "no valid InternalIP")
+}
+
+func TestRetireRegistryHostsRequiresCommittedS3(t *testing.T) {
+	t.Parallel()
+	labels := layout.CapabilityLabels(layout.Capabilities)
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "leaving", Labels: labels}}
+	client := fake.NewSimpleClientset(node)
+	from := clusterstate.Revision{Platform: clusterstate.PlatformState{Enabled: true}, Nodes: map[string]clusterstate.RevisionNode{
+		"id": {Name: "leaving", Capabilities: layout.Capabilities},
+	}}
+	target := clusterstate.Revision{Platform: clusterstate.PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}}
+	require.NoError(t, retireRegistryHosts(t.Context(), client, from, target))
+	require.Empty(t, client.Actions(), "a candidate backend cannot unpin filesystem data")
+	from.Platform = target.Platform
+	require.NoError(t, retireRegistryHosts(t.Context(), client, from, target))
+	got, err := client.CoreV1().Nodes().Get(t.Context(), node.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	delete(labels, layout.CapabilityLabel(layout.CapabilityRegistry))
+	require.Equal(t, labels, got.Labels, "preserve storage, database and other capabilities until their own drain")
 }

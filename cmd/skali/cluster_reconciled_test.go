@@ -10,8 +10,29 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/installer"
+	"github.com/Hinkolas/skali/internal/layout"
 )
+
+func TestRegistryPlacementByBackend(t *testing.T) {
+	t.Parallel()
+	revision := clusterstate.Revision{
+		Nodes: map[string]clusterstate.RevisionNode{
+			"a": {ID: "a", Name: "first", Capabilities: []string{layout.CapabilityRegistry}},
+			"b": {ID: "b", Name: "second", Capabilities: []string{layout.CapabilityRegistry}},
+		},
+		Platform: clusterstate.PlatformState{Enabled: true, RegistryNode: "b"},
+	}
+	host, err := registryNodeName(revision)
+	require.NoError(t, err)
+	require.Equal(t, "second", host)
+
+	revision.Platform = clusterstate.PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}
+	host, err = registryNodeName(revision)
+	require.NoError(t, err)
+	require.Empty(t, host)
+}
 
 func TestHostdSiblingPaths(t *testing.T) {
 	t.Parallel()

@@ -49,10 +49,23 @@ Retries, repairs and upgrades retain the recorded backend. Existing
 filesystem installations and local development keep their data on disk.
 There is no migration command yet.
 
-S3 requires both `registry` and `object-storage` capabilities. One registry
-pod runs on an eligible node without a data PVC. It serves downloads
-directly so clients only need the usual registry address. Image data and
-unfinished uploads use the private `skali-registry` bucket in the cluster's
+S3 requires both `registry` and `object-storage` capabilities. With one
+registry host Skali runs one pod. With two or more it runs two pods on
+distinct hosts. Applying a change to the set of registry hosts rolls the
+pods onto eligible nodes before draining a departing host. Keep at least
+one host with each capability.
+
+During a rolling update a new pod can share a host with a pod from the
+previous revision. This lets two hosts complete an update while the old
+pods continue serving. A disruption budget allows one voluntary eviction
+at a time. On a single host, draining the only pod interrupts service.
+If a registry pod loses access to S3, Kubernetes stops routing new requests
+to it. The container stays alive and can recover when storage returns.
+Clients may need to retry a request interrupted by pod loss.
+
+Registry pods serve downloads directly through the usual registry address.
+They share upload state and have no data PVC. Image data and unfinished
+uploads use the private `skali-registry` bucket in the cluster's
 SeaweedFS store. Allow space for temporary copies during large pushes.
 Application bucket operations and environment backups exclude this bucket.
 

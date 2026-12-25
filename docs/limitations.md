@@ -144,7 +144,9 @@ The default managed registry uses a local-path volume pinned to its node.
 `skali cluster node remove` refuses to remove that node. Keep it in the
 cluster until a registry relocation workflow is available.
 New clusters can opt into [internal S3 storage](storage.md#managed-registry-storage).
-This removes the pin. A single storage node still has only one copy of image data.
+The registry runs on two distinct nodes when two or more have the registry
+capability. Both replicas depend on the same object store and metadata
+database. A single storage node still has only one copy of image data.
 
 ## Disaster recovery is manual
 

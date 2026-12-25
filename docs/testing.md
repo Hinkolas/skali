@@ -73,11 +73,36 @@ cluster. Cluster restart has a separate opt-in described below.
 | `task test:live:substrate:legacy` | Removal of legacy public S3 edge resources; lazily installs cert-manager. |
 
 The cold registry scenario starts the real controller without application
-buckets and applies the production registry manifests on the unlabeled k3d
-node. It verifies a push, a controller restart, overlapping credentials during
-a rollout, revocation of the previous key, Secret recovery and a fresh pull.
-It also checks that the controller refuses to recreate a missing bucket.
-For a full managed installation and upgrade on the disposable Lima VMs,
+buckets and applies the production registry manifests. It verifies a push,
+a controller restart, overlapping credentials during a rollout, revocation
+of the previous key, Secret recovery and a fresh pull. Stopping SeaweedFS
+and revoking the registry identity must each take the pod out of service.
+The same container must recover. A missing bucket must stay missing.
+
+The default fixture runs one replica. With two registry-labeled nodes the
+same test also verifies distinct placement, a rolling credential update,
+eviction protection, resuming uploads and downloads on the survivor, and
+scale-down.
+To run this on a separate disposable cluster with the project Postgres,
+use a fresh cluster name and a private kubeconfig.
+
+```sh
+task db
+cluster="skali-registry-test-$$"
+k3d cluster create "$cluster" --image rancher/k3s:v1.36.5-k3s1 --agents 1 \
+  --no-lb --kubeconfig-update-default=false --kubeconfig-switch-context=false \
+  --k3s-node-label 'skali.dev/capability-registry=true@all' --wait
+config=$(mktemp)
+k3d kubeconfig get "$cluster" > "$config"
+TEST_KUBECONFIG="$config" \
+  TEST_DATABASE_URL="postgres://dev:dev@127.0.0.1:${SKALI_DEV_DB_PORT:-55432}/skali?sslmode=disable" \
+  go test -count=1 -timeout 15m -v -run '^TestLiveRegistryStorage$' ./internal/substrate
+k3d cluster delete "$cluster"
+rm "$config"
+```
+
+For a managed installation, upgrade and removal of a registry-only node
+and then a combined database and registry node on the disposable Lima VMs,
 run `SKALI_TEST_REGISTRY_STORAGE=s3 task test:cluster`. The default run
 checks filesystem storage.
 

@@ -1,6 +1,25 @@
 package layout
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
+
+// RegistryHosts is the stable set of possible placements for an S3 registry.
+// A temporarily unready node still counts. Only a topology change resizes it.
+func (l Layout) RegistryHosts(backend string) []string {
+	if backend != RegistryS3 {
+		return nil
+	}
+	var hosts []string
+	for name, node := range l.Nodes {
+		if slices.Contains(node.Capabilities, CapabilityRegistry) {
+			hosts = append(hosts, name)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts
+}
 
 const (
 	RegistryFilesystem = "filesystem"

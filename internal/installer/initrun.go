@@ -267,6 +267,7 @@ func Init(ctx context.Context, runner host.Runner, record *Record, opts InitOpti
 			DatabaseStorage:         DefaultDatabaseStorage,
 			RegistryStorage:         DefaultRegistryStorage,
 			RegistryBackend:         backend,
+			RegistryHosts:           live.RegistryHosts(backend),
 			RegistryNode:            opts.RegistryNode,
 			PlatformPreference:      platformPreference,
 			ProxyProtocolTrustedIPs: edgeConfig.ProxyProtocolTrustedIPs(),

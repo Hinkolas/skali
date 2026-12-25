@@ -1,6 +1,8 @@
 package clusterstate
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -331,4 +333,81 @@ func TestS3RegistryRequiresStorageInsteadOfDataNode(t *testing.T) {
 	require.ErrorContains(t, err, "migrating")
 	platform.RegistryNode = "seed"
 	require.ErrorContains(t, validateRevision(nodes, platform), "local data node")
+}
+
+func TestRegistryHostRemoval(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	makeState := func(extra ...string) *State {
+		s := upgradeReadyState(t, now)
+		rev := s.Revisions[s.ConvergedRevision]
+		rev.Platform.RegistryNode = ""
+		rev.Platform.RegistryBackend = layout.RegistryS3
+		agent := rev.Nodes["agent-1"]
+		agent.Capabilities = slices.Compact(append([]string{layout.CapabilityRegistry}, extra...))
+		rev.Nodes[agent.ID] = agent
+		s.Revisions[rev.ID] = rev
+		s.Platform = rev.Platform
+		return s
+	}
+
+	t.Run("registry only", func(t *testing.T) {
+		s := makeState()
+		cancelled, err := StageNodeRemoval(s, "agent-1", now)
+		require.NoError(t, err)
+		require.False(t, cancelled)
+		plan, _, err := FreezeCandidate(s, false, now)
+		require.NoError(t, err)
+		require.Len(t, plan.Actions, 2)
+		require.Equal(t, ActionReconcilePlatform, plan.Actions[0].Kind)
+		require.Equal(t, ActionRemoveAgent, plan.Actions[1].Kind)
+		require.NotContains(t, strings.Join(plan.Warnings, " "), "removing object storage on agent-1")
+	})
+	t.Run("storage co-location", func(t *testing.T) {
+		s := makeState(layout.CapabilityObjectStorage)
+		_, err := StageNodeRemoval(s, "agent-1", now)
+		require.NoError(t, err)
+		plan, _, err := FreezeCandidate(s, false, now)
+		require.NoError(t, err)
+		require.Contains(t, strings.Join(plan.Warnings, " "), "removing object storage on agent-1")
+	})
+	for _, capability := range []string{layout.CapabilityRegistry, layout.CapabilityObjectStorage, layout.CapabilityDatabase} {
+		t.Run("last "+capability, func(t *testing.T) {
+			s := makeState(capability)
+			rev := s.Revisions[s.ConvergedRevision]
+			for id, node := range rev.Nodes {
+				if id != "agent-1" {
+					node.Capabilities = slices.DeleteFunc(slices.Clone(node.Capabilities), func(c string) bool { return c == capability })
+					rev.Nodes[id] = node
+				}
+			}
+			_, err := StageNodeRemoval(s, "agent-1", now)
+			require.ErrorContains(t, err, capability)
+			require.Equal(t, s.ConvergedRevision, s.CandidateRevision)
+		})
+	}
+	t.Run("candidate cannot release committed local data", func(t *testing.T) {
+		s := makeState()
+		committed := s.Revisions[s.ConvergedRevision]
+		committed.Platform.RegistryBackend = ""
+		committed.Platform.RegistryNode = "agent-1"
+		committed.ID = "filesystem"
+		s.Revisions[committed.ID] = committed
+		s.ConvergedRevision = committed.ID
+		_, err := StageNodeRemoval(s, "agent-1", now)
+		require.ErrorContains(t, err, "local data")
+
+		// Even a direct edit that keeps filesystem storage cannot drop or
+		// silently redirect its original local-path volume.
+		for _, replacement := range []string{"", "seed"} {
+			edited := committed
+			edited.Platform.RegistryNode = replacement
+			_, err = BuildPlan(s, committed, edited, false)
+			require.ErrorContains(t, err, "local data")
+		}
+
+		s.ConvergedRevision, s.TargetRevision = s.CandidateRevision, committed.ID
+		_, err = StageNodeRemoval(s, "agent-1", now)
+		require.ErrorContains(t, err, "local data")
+	})
 }

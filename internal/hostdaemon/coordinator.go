@@ -698,7 +698,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 		return nil
 	}
 	if !operation.TopologyActivated {
-		coordinators, err := d.activateTopology(ctx, target)
+		coordinators, err := d.activateTopology(ctx, state.Revisions[operation.FromRevision], target)
 		if err != nil {
 			return err
 		}
@@ -1023,7 +1023,7 @@ func (d *CoordinatorDaemon) verifyTarget(ctx context.Context, from,
 }
 
 func (d *CoordinatorDaemon) activateTopology(ctx context.Context,
-	target clusterstate.Revision) (map[string]string, error) {
+	from, target clusterstate.Revision) (map[string]string, error) {
 	client, err := installer.KubeClient(ctx, d.Runner)
 	if err != nil {
 		return nil, err
@@ -1087,7 +1087,30 @@ func (d *CoordinatorDaemon) activateTopology(ctx context.Context,
 			return nil, fmt.Errorf("activate target node %s: %w", desired.Name, err)
 		}
 	}
+	// A leaver still exists in Kubernetes until drain. Reconcile the S3
+	// registry onto the surviving nodes first, including a 2 -> 1 resize.
+	if err := retireRegistryHosts(ctx, client.Clientset, from, target); err != nil {
+		return nil, err
+	}
 	return coordinators, nil
+}
+
+func retireRegistryHosts(ctx context.Context, client kubernetes.Interface, from, target clusterstate.Revision) error {
+	if !from.Platform.Enabled || from.Platform.RegistryBackend != layout.RegistryS3 ||
+		!target.Platform.Enabled || target.Platform.RegistryBackend != layout.RegistryS3 {
+		return nil
+	}
+	for id, node := range from.Nodes {
+		if _, retained := target.Nodes[id]; retained || !slices.Contains(node.Capabilities, layout.CapabilityRegistry) {
+			continue
+		}
+		patch := []byte(`{"metadata":{"labels":{"` + layout.CapabilityLabel(layout.CapabilityRegistry) + `":null}}}`)
+		_, err := client.CoreV1().Nodes().Patch(ctx, node.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("retire registry placement on %s: %w", node.Name, err)
+		}
+	}
+	return nil
 }
 
 func (d *CoordinatorDaemon) snapshotEtcd(ctx context.Context, operationID string) error {
