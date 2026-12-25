@@ -162,7 +162,11 @@ func waitAPIUpdate(ctx context.Context, out io.Writer, api *client.Client, id st
 			fmt.Fprintln(out, "Cluster updated to "+status.Operation.TargetVersion)
 			return nil
 		}
-		if phase := status.Summary.Progress.Phase; phase != last {
+		phase := status.Summary.Progress.Phase
+		if activity := status.Summary.Progress.Activity; activity != "" {
+			phase += " · " + activity
+		}
+		if phase != last {
 			fmt.Fprintln(out, phase)
 			last = phase
 		}

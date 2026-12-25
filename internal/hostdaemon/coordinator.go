@@ -294,9 +294,6 @@ func (d *CoordinatorDaemon) controlLoop(ctx context.Context, store *clusterstate
 				continue
 			}
 			d.log("cluster reconciliation tick failed", "error", err)
-			_, _ = store.Update(ctx, func(state *clusterstate.State) error {
-				return clusterstate.FailOperation(state, err.Error(), time.Now())
-			})
 		case <-ticker.C:
 			if d.NodeID != "" {
 				if _, err := store.Update(ctx, func(state *clusterstate.State) error {
@@ -643,7 +640,18 @@ func (d *CoordinatorDaemon) actionDone(ctx context.Context, store *clusterstate.
 	return err
 }
 
-func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.Store) error {
+func recordFailure(s *clusterstate.State, id string, err error) error {
+	if s.CurrentOperation != id || s.Decommissioning || s.ReconciliationPaused {
+		return context.Canceled
+	}
+	var failure *migrationFailure
+	if errors.As(err, &failure) && (!s.ReleaseWork.Pending(id) || s.ReleaseWork.Attempt != failure.attempt) {
+		return context.Canceled
+	}
+	return clusterstate.FailOperation(s, err.Error(), time.Now())
+}
+
+func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.Store) (result error) {
 	state, err := store.Load(ctx)
 	if err != nil {
 		return err
@@ -654,7 +662,21 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 	if state.Decommissioning || state.ReconciliationPaused {
 		return nil
 	}
-	operation := state.Operations[state.CurrentOperation]
+	id := state.CurrentOperation
+	operation := state.Operations[id]
+	if operation.Phase == clusterstate.OperationFailed {
+		return nil
+	}
+	// Report failures while still holding the reconciliation context. A
+	// canceled tick or a late result must not fail the next operation.
+	defer func() {
+		if result == nil || ctx.Err() != nil || errors.Is(result, context.Canceled) || errors.Is(result, errReleasePending) {
+			return
+		}
+		_, _ = store.Update(ctx, func(s *clusterstate.State) error {
+			return recordFailure(s, id, result)
+		})
+	}()
 	target := state.Revisions[operation.TargetRevision]
 	runnable, err := clusterstate.RunnableNodeActions(state)
 	if err != nil {
@@ -722,8 +744,37 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 	if operation.Phase != clusterstate.OperationRemoving &&
 		operation.Phase != clusterstate.OperationRebalancing &&
 		operation.Phase != clusterstate.OperationVerifying {
+		var progress bundle.Progress
+		if clusterstate.IsReleaseOperation(state, operation) {
+			progress = platformProgress{ctx: ctx, store: store, id: operation.ID}
+			if operation.Phase != clusterstate.OperationPlatform {
+				state, err = store.Update(ctx, func(s *clusterstate.State) error {
+					return clusterstate.StartPlatform(s, operation.ID, time.Now())
+				})
+				if err != nil {
+					return err
+				}
+			}
+			if err := d.runMigrations(ctx, store, state, platformMigrations()); err != nil {
+				if errors.Is(err, errLeaderStale) {
+					return nil
+				}
+				return err
+			}
+			// A migration can change the platform configuration. Converge
+			// from its committed state, never the pre-migration snapshot.
+			state, err = store.Load(ctx)
+			if err != nil {
+				return err
+			}
+			if state.CurrentOperation != id || state.Operations[id].Phase != clusterstate.OperationPlatform ||
+				state.ReconciliationPaused || state.Decommissioning {
+				return context.Canceled
+			}
+			target = state.Revisions[operation.TargetRevision]
+		}
 		if target.Platform.Enabled {
-			if err := d.reconcilePlatform(ctx, target); err != nil {
+			if err := d.reconcilePlatform(ctx, target, progress); err != nil {
 				if errors.Is(err, errPlatformInitializationRequired) {
 					_, updateErr := store.Update(ctx, func(state *clusterstate.State) error {
 						return clusterstate.AwaitPlatformInitialization(state, time.Now())
@@ -735,13 +786,13 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 						"running", version.Version, "target", target.Platform.Version)
 					return nil
 				}
-				_, _ = store.Update(ctx, func(state *clusterstate.State) error {
-					return clusterstate.AdvancePlatform(state, false, err.Error(), time.Now())
-				})
 				return err
 			}
 		}
 		if _, err := store.Update(ctx, func(state *clusterstate.State) error {
+			if state.CurrentOperation != id || state.Operations[id].Phase == clusterstate.OperationFailed {
+				return context.Canceled
+			}
 			return clusterstate.AdvancePlatform(state, true, "", time.Now())
 		}); err != nil {
 			return err
@@ -753,7 +804,10 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 	if err != nil {
 		return err
 	}
-	operation = state.Operations[state.CurrentOperation]
+	if state.CurrentOperation != id || state.Operations[id].Phase == clusterstate.OperationFailed {
+		return context.Canceled
+	}
+	operation = state.Operations[id]
 	if clusterstate.NeedsEtcdSnapshot(state) {
 		if err := d.snapshotEtcd(ctx, operation.ID); err != nil {
 			_, _ = store.Update(ctx, func(state *clusterstate.State) error {
@@ -803,7 +857,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 			if err := d.pruneOrphanedDatabaseInstances(ctx); err != nil {
 				return err
 			}
-			if err := d.reconcilePlatform(ctx, target); err != nil &&
+			if err := d.reconcilePlatform(ctx, target, nil); err != nil &&
 				!errors.Is(err, errPlatformInitializationRequired) {
 				if errors.Is(err, errLeaderStale) {
 					return nil
@@ -813,16 +867,24 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 		}
 		if clusterstate.IsReleaseOperation(state, operation) {
 			if err := d.verifyRelease(ctx, state, target); err != nil {
-				if time.Since(operation.UpdatedAt) < 10*time.Minute {
-					return fmt.Errorf("%w: %v", errReleasePending, err)
-				}
-				return err
+				return waitForRelease(ctx, store, operation, err)
 			}
 		}
 		if err := d.verifyTarget(ctx, from, target); err != nil {
 			return err
 		}
+		if clusterstate.IsReleaseOperation(state, operation) {
+			if err := d.runMigrations(ctx, store, state, platformMigrations()); err != nil {
+				if errors.Is(err, errLeaderStale) {
+					return nil
+				}
+				return err
+			}
+		}
 		_, err = store.Update(ctx, func(state *clusterstate.State) error {
+			if state.CurrentOperation != id || state.Operations[id].Phase != operation.Phase {
+				return context.Canceled
+			}
 			return clusterstate.CompleteOperation(state, time.Now())
 		})
 	}
@@ -1140,7 +1202,7 @@ func (d *CoordinatorDaemon) snapshotEtcd(ctx context.Context, operationID string
 // move: its embedded bundle is the one that release ships, and a stale
 // leader waits for its own restart instead. A bundle already newer than the
 // target (an operator ran a newer CLI upgrade) is never rolled back.
-func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target clusterstate.Revision) error {
+func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target clusterstate.Revision, progress bundle.Progress) error {
 	local, err := installer.LoadRecord(ctx, d.Runner)
 	if err != nil {
 		return err
@@ -1194,7 +1256,7 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 			return err
 		}
 		profile.Production.InstallationRecord = canonical
-		if err := bundle.Converge(ctx, client, profile, nil); err != nil {
+		if err := bundle.Converge(ctx, client, profile, progress); err != nil {
 			return err
 		}
 		// The published record moved with the converge; the leader's own
@@ -1211,7 +1273,7 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 	if bundle.StampedHash(ctx, client) == bundle.Hash(profile) {
 		return nil
 	}
-	if err := bundle.Converge(ctx, client, profile, nil); err != nil {
+	if err := bundle.Converge(ctx, client, profile, progress); err != nil {
 		return err
 	}
 	return bundle.StampHash(ctx, client, profile)

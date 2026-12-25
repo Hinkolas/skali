@@ -50,15 +50,19 @@ type StepState struct {
 // OperationState projects a cluster operation for the Studio: the phases
 // and per-node steps the coordinator journals, plus the version it moves to.
 type OperationState struct {
-	ID            string      `json:"id"`
-	Phase         string      `json:"phase"`
-	TargetVersion string      `json:"target_version,omitempty"`
-	FromVersion   string      `json:"from_version,omitempty"`
-	StartedAt     time.Time   `json:"started_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
-	CompletedAt   *time.Time  `json:"completed_at,omitempty"`
-	Error         string      `json:"error,omitempty"`
-	Steps         []StepState `json:"steps"`
+	// Inputs for the aggregate progress projection. Keep the operation wire
+	// format consumable by existing clients.
+	failedPhase, activity, k3s string
+	migration                  string
+	ID                         string      `json:"id"`
+	Phase                      string      `json:"phase"`
+	TargetVersion              string      `json:"target_version,omitempty"`
+	FromVersion                string      `json:"from_version,omitempty"`
+	StartedAt                  time.Time   `json:"started_at"`
+	UpdatedAt                  time.Time   `json:"updated_at"`
+	CompletedAt                *time.Time  `json:"completed_at,omitempty"`
+	Error                      string      `json:"error,omitempty"`
+	Steps                      []StepState `json:"steps"`
 }
 
 // Settled reports whether the operation finished, either way.
@@ -204,6 +208,14 @@ func projectOperation(state *clusterstate.State, operation clusterstate.Operatio
 		TargetVersion: target.Platform.Version, FromVersion: from.Platform.Version,
 		StartedAt: operation.StartedAt, UpdatedAt: operation.UpdatedAt,
 		Error: operation.LastError, Steps: []StepState{},
+	}
+	projected.failedPhase = operation.FailedPhase
+	projected.activity = operation.Activity
+	projected.k3s = state.Updates.Operations[operation.ID].K3s
+	if work := state.ReleaseWork; work.Pending(operation.ID) {
+		if work.Attempt != "" {
+			projected.migration = work.Tasks[work.Next].Action
+		}
 	}
 	if !operation.CompletedAt.IsZero() {
 		completed := operation.CompletedAt

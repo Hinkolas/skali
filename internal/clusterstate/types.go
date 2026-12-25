@@ -70,6 +70,7 @@ type State struct {
 	// Release and registry journals use separate ConfigMap entries. Older
 	// coordinators rewrite state.json and would drop unfamiliar JSON fields.
 	RegistryMigration RegistryMigration `json:"-"`
+	ReleaseWork       ReleaseWork       `json:"-"`
 	Updates           UpdateJournal     `json:"-"`
 	Version           int               `json:"version"`
 	Cluster           string            `json:"cluster"`
@@ -154,6 +155,8 @@ type Operation struct {
 	EtcdSnapshot       string              `json:"etcdSnapshot,omitempty"`
 	TopologyActivated  bool                `json:"topologyActivated,omitempty"`
 	NodeSteps          map[string]NodeStep `json:"nodeSteps,omitempty"`
+	FailedPhase        string              `json:"failedPhase,omitempty"`
+	Activity           string              `json:"activity,omitempty"`
 	// UpgradePreflight records that the leader checked the target release
 	// against every node once (the k3s move it implies, its published
 	// assets) before the first upgrade action was handed out, so a

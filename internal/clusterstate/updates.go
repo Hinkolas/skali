@@ -32,6 +32,17 @@ func decodeDocument(data map[string]string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	if raw := data[ReleaseWorkKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &state.ReleaseWork); err != nil {
+			return nil, fmt.Errorf("decode release work: %w", err)
+		}
+		if state.ReleaseWork.OperationID == "" {
+			return nil, fmt.Errorf("missing release migration operation ID")
+		}
+		if state.ReleaseWork.Next < 0 || state.ReleaseWork.Next > len(state.ReleaseWork.Tasks) {
+			return nil, fmt.Errorf("invalid release migration cursor %d", state.ReleaseWork.Next)
+		}
+	}
 	if raw := data[RegistryMigrationKey]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &state.RegistryMigration); err != nil {
 			return nil, fmt.Errorf("decode registry migration: %w", err)
@@ -143,6 +154,7 @@ func ResumeRelease(state *State, now time.Time) (Operation, error) {
 			drifted = drifted || coordinator.Version != target.Platform.Version || coordinator.LastSeen.IsZero() || now.Sub(coordinator.LastSeen) > HeartbeatWindow
 		}
 		if drifted {
+			resumed.Phase = OperationPending
 			step.Phase, step.AttemptID, step.LastError, step.UpdatedAt = StepPending, "", "", now
 			resumed.NodeSteps[id] = step
 		}

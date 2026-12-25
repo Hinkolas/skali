@@ -50,6 +50,14 @@ func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan
 			// again; no proven step is replayed.
 			if operation.Phase == OperationFailed {
 				operation.Phase = OperationPending
+				if IsReleaseOperation(state, operation) && operation.TopologyActivated && allActionComplete(operation, NodeActionUpgrade) {
+					operation.Phase = OperationPlatform
+					if operation.FailedPhase == OperationVerifying {
+						operation.Phase = OperationVerifying
+					}
+				}
+				operation.FailedPhase = ""
+				operation.Activity = ""
 				operation.LastError = ""
 				operation.UpdatedAt = now.UTC().Truncate(time.Second)
 				state.Operations[operation.ID] = operation
@@ -232,6 +240,7 @@ func MarkEtcdSnapshot(state *State, succeeded bool, lastError string, now time.T
 	} else {
 		operation.EtcdSnapshot = StepFailed
 		operation.LastError = lastError
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 	}
 	operation.UpdatedAt = now
@@ -345,6 +354,7 @@ func CompleteNodeAction(state *State, nodeID, attemptID string, succeeded bool,
 		step.Phase = StepFailed
 		step.LastError = lastError
 		operation.LastError = lastError
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 	}
 	step.UpdatedAt = now.UTC().Truncate(time.Second)
@@ -393,6 +403,9 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 	if err != nil {
 		return err
 	}
+	if w := state.ReleaseWork; succeeded && w.Pending(operation.ID) && w.Tasks[w.Next].Action != MigrationCleanup {
+		return errors.New("platform migrations are incomplete")
+	}
 	if !allActionComplete(operation, NodeActionInstall) ||
 		!allActionComplete(operation, NodeActionCapabilities) ||
 		!allActionComplete(operation, NodeActionUpgrade) {
@@ -400,6 +413,7 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 	}
 	now = now.UTC().Truncate(time.Second)
 	if !succeeded {
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 		operation.LastError = lastError
 	} else if hasIncompleteAction(operation, NodeActionRemove) {
@@ -410,6 +424,7 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 		operation.LastError = ""
 	} else {
 		operation.Phase = OperationVerifying
+		operation.Activity = ""
 		operation.LastError = ""
 	}
 	operation.UpdatedAt = now
@@ -532,9 +547,10 @@ func FailOperation(state *State, lastError string, now time.Time) error {
 	if !ok {
 		return errors.New("active operation is missing")
 	}
-	if operation.Phase == OperationComplete {
+	if operation.Phase == OperationComplete || operation.Phase == OperationFailed {
 		return nil
 	}
+	operation.FailedPhase = operation.Phase
 	operation.Phase = OperationFailed
 	operation.LastError = lastError
 	operation.UpdatedAt = now.UTC().Truncate(time.Second)
@@ -547,6 +563,13 @@ func CompleteOperation(state *State, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if operation.Phase == OperationFailed {
+		return ErrOperationActive
+	}
+	if state.ReleaseWork.Pending(operation.ID) {
+		return errors.New("release migrations are incomplete")
+	}
+	operation.Activity = ""
 	for _, step := range operation.NodeSteps {
 		if step.Phase != StepComplete {
 			return errors.New("cluster operation still has incomplete node actions")

@@ -9,10 +9,12 @@ import (
 )
 
 type Progress struct {
-	Done    int    `json:"done"`
-	Total   int    `json:"total"`
-	Percent int    `json:"percent"`
-	Phase   string `json:"phase"`
+	Stage    string `json:"stage,omitempty"`
+	Activity string `json:"activity,omitempty"`
+	Done     int    `json:"done"`
+	Total    int    `json:"total"`
+	Percent  int    `json:"percent"`
+	Phase    string `json:"phase"`
 }
 
 type Summary struct {
@@ -34,27 +36,15 @@ func summarize(status *Status, expectedK3s string, now time.Time) Summary {
 	}
 	if op := status.Operation; op != nil && (!op.Settled() || op.Phase == "failed") {
 		s.TargetVersion = op.TargetVersion
-		s.Progress.Total = len(op.Steps) + 2
-		for _, step := range op.Steps {
-			if step.Phase == "complete" {
-				s.Progress.Done++
-			}
-		}
-		switch op.Phase {
-		case "upgrading-nodes", "activating-topology":
-			s.Progress.Phase = "Updating nodes"
-		case "reconciling-platform":
-			s.Progress.Phase = "Updating platform"
-		case "verifying":
-			s.Progress.Phase = "Verifying"
-			s.Progress.Done++
-		}
-		s.Progress.Percent = 100 * s.Progress.Done / s.Progress.Total
+		s.Progress = updateProgress(op, status.Nodes, now)
 		s.State = "updating"
 		if op.Phase == "failed" {
 			s.State, s.Action, s.Detail = "failed", "retry", op.Error
 		}
 		return s
+	}
+	if op := status.Operation; op != nil && op.Phase == clusterstate.OperationComplete {
+		s.Progress = updateProgress(op, status.Nodes, now)
 	}
 	versions := []string{status.Installed.Version, status.Installed.PlatformVersion}
 	for _, node := range status.Nodes {

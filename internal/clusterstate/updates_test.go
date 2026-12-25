@@ -135,6 +135,8 @@ func TestAlpha4WriterPreservesNewUpdateJournal(t *testing.T) {
 	require.NoError(t, err)
 	state, err := store.Update(ctx, func(s *State) error {
 		_, err := RequestRelease(s, "v0.1.0-alpha.4", now)
+		s.ReleaseWork = ReleaseWork{OperationID: s.CurrentOperation, Next: 1,
+			Tasks: []MigrationTask{{ID: "move", Action: MigrationRun}, {ID: "move", Action: MigrationVerify}}}
 		s.Updates.Coordinators = map[string]CoordinatorReport{"seed": {Version: "v0.1.0-alpha.4", LastSeen: now}}
 		return err
 	})
@@ -153,7 +155,38 @@ func TestAlpha4WriterPreservesNewUpdateJournal(t *testing.T) {
 	require.NoError(t, err)
 	loaded, err := store.Load(ctx)
 	require.NoError(t, err)
+	require.Equal(t, state.ReleaseWork, loaded.ReleaseWork)
 	require.Equal(t, state.Updates.Operations, loaded.Updates.Operations)
 	require.Equal(t, "v0.1.0-alpha.4", loaded.Updates.Coordinators["seed"].Version)
 	require.Len(t, loaded.Operations[loaded.CurrentOperation].NodeSteps, 11)
+}
+
+func TestReleaseWorkRejectsInvalidCheckpoints(t *testing.T) {
+	state := updateState(t, time.Now())
+	data := map[string]string{}
+	require.NoError(t, encodeDocument(data, state))
+	for _, raw := range []string{`null`, `{"operationID":"x","next":-1}`, `{"operationID":"x","next":1}`} {
+		data[ReleaseWorkKey] = raw
+		_, err := decodeDocument(data)
+		require.Error(t, err)
+	}
+}
+
+func TestUpdatePreservesCanceledMutation(t *testing.T) {
+	ctx := t.Context()
+	store := &Store{Client: fake.NewSimpleClientset()}
+	state := updateState(t, time.Now())
+	_, err := store.Bootstrap(ctx, state)
+	require.NoError(t, err)
+	for _, reason := range []error{context.Canceled, context.DeadlineExceeded} {
+		result, err := store.Update(ctx, func(s *State) error {
+			s.CurrentOperation = "stale"
+			return reason
+		})
+		require.ErrorIs(t, err, reason)
+		require.Nil(t, result)
+	}
+	current, err := store.Load(ctx)
+	require.NoError(t, err)
+	require.Empty(t, current.CurrentOperation)
 }

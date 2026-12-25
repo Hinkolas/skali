@@ -6052,6 +6052,13 @@ components:
                 total: { type: integer }
                 percent: { type: integer, minimum: 0, maximum: 100 }
                 phase: { type: string }
+                stage:
+                  type: string
+                  enum: [nodes, platform, verify, complete]
+                  description: Active or stopped milestone. Absent on older daemons.
+                activity:
+                  type: string
+                  description: Current node, handoff, migration checkpoint, verification wait or failure.
         last_successful:
           oneOf:
             - $ref: "#/components/schemas/UpdateOperation"

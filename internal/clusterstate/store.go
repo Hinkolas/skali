@@ -119,12 +119,8 @@ func (s *Store) Bootstrap(ctx context.Context, state *State) (Trust, error) {
 		return Trust{}, fmt.Errorf("create coordinator trust: %w", err)
 	}
 
-	data, err := json.Marshal(state)
-	if err != nil {
-		return Trust{}, err
-	}
-	journal, err := json.Marshal(state.Updates)
-	if err != nil {
+	data := make(map[string]string)
+	if err := encodeDocument(data, state); err != nil {
 		return Trust{}, err
 	}
 	_, err = s.Client.CoreV1().ConfigMaps(Namespace).Create(ctx, &corev1.ConfigMap{
@@ -132,7 +128,7 @@ func (s *Store) Bootstrap(ctx context.Context, state *State) (Trust, error) {
 			Name:   StateName,
 			Labels: map[string]string{"skali.dev/cluster-state": "true"},
 		},
-		Data: map[string]string{StateKey: string(data), UpdateJournalKey: string(journal)},
+		Data: data,
 	}, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		existing, loadErr := s.Load(ctx)
@@ -182,11 +178,52 @@ func decodeState(value string) (*State, error) {
 	return &state, nil
 }
 
+// Keep unrelated ConfigMap entries intact, including journals introduced
+// by newer coordinators during a rolling update.
+func encodeDocument(data map[string]string, state *State) error {
+	write := func(key string, value any) error {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		data[key] = string(raw)
+		return nil
+	}
+	if err := write(StateKey, state); err != nil {
+		return err
+	}
+	if err := write(UpdateJournalKey, state.Updates); err != nil {
+		return err
+	}
+	if state.ReleaseWork.OperationID != "" {
+		if err := write(ReleaseWorkKey, state.ReleaseWork); err != nil {
+			return err
+		}
+	}
+	if state.RegistryMigration.ID != "" {
+		return write(RegistryMigrationKey, state.RegistryMigration)
+	}
+	delete(data, RegistryMigrationKey)
+	return nil
+}
+
 // Update applies one compare-and-swap mutation. The callback can be retried
 // and therefore must only mutate the provided in-memory State.
 func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, error) {
 	var result *State
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	// RetryOnConflict treats cancellation as an interrupted backoff and
+	// returns the previous conflict (or nil). Preserve the actual error
+	// when a stale leader aborts its mutation or the request is canceled.
+	var interrupted error
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() (attemptErr error) {
+		defer func() {
+			if errors.Is(attemptErr, context.Canceled) || errors.Is(attemptErr, context.DeadlineExceeded) {
+				interrupted = attemptErr
+			}
+		}()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		configMap, err := s.Client.CoreV1().ConfigMaps(Namespace).
 			Get(ctx, StateName, metav1.GetOptions{})
 		if err != nil {
@@ -200,24 +237,8 @@ func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, 
 			return err
 		}
 		state.UpdatedAt = s.now()
-		data, err := json.Marshal(state)
-		if err != nil {
+		if err := encodeDocument(configMap.Data, state); err != nil {
 			return err
-		}
-		configMap.Data[StateKey] = string(data)
-		journal, err := json.Marshal(state.Updates)
-		if err != nil {
-			return err
-		}
-		configMap.Data[UpdateJournalKey] = string(journal)
-		if state.RegistryMigration.ID != "" {
-			migration, err := json.Marshal(state.RegistryMigration)
-			if err != nil {
-				return err
-			}
-			configMap.Data[RegistryMigrationKey] = string(migration)
-		} else {
-			delete(configMap.Data, RegistryMigrationKey)
 		}
 		if _, err := s.Client.CoreV1().ConfigMaps(Namespace).
 			Update(ctx, configMap, metav1.UpdateOptions{}); err != nil {
@@ -226,6 +247,9 @@ func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, 
 		result = state
 		return nil
 	})
+	if interrupted != nil {
+		return nil, interrupted
+	}
 	if apierrors.IsConflict(err) {
 		return nil, apierrors.NewConflict(stateResource, StateName, err)
 	}
