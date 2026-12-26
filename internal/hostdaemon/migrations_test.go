@@ -212,19 +212,25 @@ func TestRegistryReleasePlan(t *testing.T) {
 	_, s := migrationStore(t)
 	r := s.Revisions[s.ConvergedRevision]
 	for _, test := range []struct {
-		version, backend string
-		want             int
+		from, version, backend string
+		want                   int
 	}{
-		{"v0.1.4", "", 0},
-		{"v0.1.5-rc.1", "", 5},
-		{"v0.4.0", layout.RegistryFilesystem, 5},
-		{"v0.4.0", layout.RegistryS3, 0},
+		{"v0.1.0", "v0.1.4", "", 0},
+		{"v0.1.4", "v0.1.5-rc.1", "", 5},
+		{"v0.1.4", "v0.1.5-rc.4", "", 5},
+		{"v0.1.4", "v0.1.5", "", 5},
+		{"v0.1.4", "v0.1.5", layout.RegistryFilesystem, 5},
+		{"v0.1.5-rc.2", "v0.1.5-rc.4", layout.RegistryS3, 0},
+		{"v0.1.5-rc.4", "v0.1.5", layout.RegistryS3, 0},
+		{"v0.1.4", "v0.4.0", layout.RegistryFilesystem, 5},
+		{"v0.1.5", "v0.4.0", layout.RegistryS3, 0},
 	} {
+		r.Platform.Version = test.from
 		r.Platform.RegistryBackend = test.backend
 		s.Revisions[r.ID] = r
 		plan, err := migrationPlan(s, test.version, platformMigrations())
 		require.NoError(t, err)
-		require.Len(t, plan, test.want)
+		require.Len(t, plan, test.want, "%s to %s (%s)", test.from, test.version, test.backend)
 		for _, task := range plan {
 			require.Equal(t, clusterstate.RegistryReleaseMigration, task.ID)
 		}

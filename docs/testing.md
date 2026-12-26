@@ -130,7 +130,9 @@ task test:cluster:registry-upgrade -- pair
 
 The test builds the old CLI and host services from the local `v0.1.4`
 Git tag and uses its published control-plane image. It stamps the checkout
-as `v0.1.5-rc.2` for the test only. The guests import the images into k3s
+as `v0.1.5-rc.4` for the test only. To rehearse the stable upgrade path,
+set `SKALI_TEST_UPGRADE_TARGET=v0.1.5` when running the task.
+The guests import the images into k3s
 and serve candidate binaries, release metadata and checksums on loopback.
 This exercises the actual upgrade and CLI handoff without publishing a
 release. Both versions use the same k3s pin. The second scenario adds an
@@ -159,8 +161,9 @@ Do not publish it. Use `task lima:down` only when both installer VMs can
 be discarded.
 
 To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
-`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.2
-CLI builds respectively. Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.
+`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5
+CLI builds respectively. The target may also be a v0.1.5 release candidate.
+Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.
 This uses a temporary configuration, release cache and simulated API to
 check version dispatch, a single submission and operation-specific approval.
 

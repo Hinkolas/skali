@@ -13,7 +13,8 @@ esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 old=v0.1.4
-target=v0.1.5-rc.2
+target=${SKALI_TEST_UPGRADE_TARGET:-v0.1.5-rc.4}
+[[ "$target" =~ ^v0\.1\.5(-rc\.[0-9]+)?$ ]] || { echo "Expected v0.1.5 or a v0.1.5 release candidate" >&2; exit 2; }
 image=ghcr.io/hinkolas/skalid
 guest=/tmp/rehearsal
 
@@ -70,6 +71,7 @@ stage_release() {
 }
 stage_release old v0.1.4 "$1"
 stage_release new "$2" "$1"
+printf '%s\n' "$2" > target-version
 systemd-run --unit=skali-rehearsal-feed python3 -m http.server 18754 --directory /tmp/rehearsal/release --bind 127.0.0.1
 mkdir /etc/skali
 echo 'SKALI_RELEASE_BASE=http://127.0.0.1:18754' >/etc/skali/hostd.env
