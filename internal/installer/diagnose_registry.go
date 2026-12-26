@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -115,7 +114,7 @@ func registryPool(ctx context.Context, client *kube.Client, sw *seaweed.Client) 
 	if err != nil {
 		return check
 	}
-	replication, limit := masterSettings(masters.Spec.Template.Spec.Containers)
+	replication, limit := seaweed.MasterSettings(masters.Spec.Template.Spec.Containers)
 	if replication != "000" && replication != "001" {
 		return check
 	}
@@ -168,25 +167,6 @@ func registryPool(ctx context.Context, client *kube.Client, sw *seaweed.Client) 
 		}
 	}
 	return check
-}
-
-func masterSettings(containers []corev1.Container) (replication string, limit int) {
-	// The substrate keeps the target when a server disappears. Inferring
-	// replication from the surviving nodes would hide a lost copy.
-	for _, c := range containers {
-		if c.Name != "master" {
-			continue
-		}
-		for _, arg := range c.Args {
-			if code, ok := strings.CutPrefix(arg, "-defaultReplication="); ok {
-				replication = code
-			}
-			if size, ok := strings.CutPrefix(arg, "-volumeSizeLimitMB="); ok {
-				limit, _ = strconv.Atoi(size)
-			}
-		}
-	}
-	return replication, limit
 }
 
 func registryMetadata(ctx context.Context, client *kube.Client, sw *seaweed.Client) Check {

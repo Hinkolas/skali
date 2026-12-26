@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 OLD = "v0.1.4"
-NEW = "v0.1.5-rc.1"
+NEW = "v0.1.5-rc.2"
 EMAIL = "admin@skali.e2e.test"
 REPO = "cache/docker.io/library/alpine"
 REG = f"http://127.0.0.1:30500/v2/{REPO}/"
@@ -103,11 +103,11 @@ def seed():
         return {"mediaType": mime, "digest": digest(data), "size": len(data)}
 
     layers = []
-    for index in range(8):
+    for index in range(10):
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as archive:
             item = tarfile.TarInfo(f"layer-{index}")
-            item.size = 8 << 20
+            item.size = 64 << 20
             archive.addfile(item, io.BytesIO(os.urandom(item.size)))
         layers.append(
             upload(stream.getvalue(), "application/vnd.oci.image.layer.v1.tar")

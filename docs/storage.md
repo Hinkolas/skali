@@ -186,10 +186,34 @@ resume the same copy if leadership changes.
 Before the update, check that the registry volume is pinned and bound,
 at least one node has the `object-storage` capability, and each controller
 can reach the public registry hostname with a trusted certificate. Back
-up the source and keep all storage nodes available. Allow at least twice
-the current registry disk usage plus 64 MiB free on each storage server
-for replication and temporary copies. On the controller, measure the
-source with the same command Skali runs in the registry container.
+up the source and keep all storage nodes available.
+
+If SeaweedFS is already running, use the v0.1.5-rc.2 or newer CLI on a
+controller to check the source and the live storage pool **before** starting
+the update. This command reads the existing cluster without creating a
+bucket, pausing writes or starting an update.
+
+```sh
+sudo skali cluster migrate-registry --check
+```
+
+Skali needs usable space for twice the registry size across the pool,
+after accounting for replication. The second copy covers temporary writes
+and uneven placement. For example, a 16 GiB registry needs 32 GiB of
+logical capacity, or 64 GiB of physical capacity with two copies. Each
+replica of a volume must fit on a different host. A single host with a
+large disk cannot supply both copies.
+
+For each volume server, Skali keeps 10% of the disk plus 64 MiB free and
+allows existing writable volumes to grow to their configured limit. It
+counts only whole new volumes that fit within both the remaining disk
+space and the master's free slots. Even an empty registry needs room for
+one new volume. The estimate does not reserve space against other writers.
+Skali checks again before pausing writes and during the copy. If the
+store has yet to be provisioned, the update checks it after startup.
+
+To measure the source alone, run the same command Skali runs in the
+registry container.
 
 ```sh
 sudo k3s kubectl -n skali-system exec deployment/skali-registry -c registry -- du -sk /var/lib/registry
@@ -219,9 +243,9 @@ Use **Software update** or `skali cluster upgrade --wait` to follow the
 operation. If the update fails, correct the problem and retry the same
 software update. Registry writes may remain paused until it succeeds.
 Before commit, a retry reads the frozen source and checks existing S3
-objects by size and SHA-256. It reserves twice the bytes still missing or
-damaged plus 64 MiB free on each storage server. Skali copies those files
-again, then verifies the entire copy. Unexpected keys, invalid source
+objects by size and SHA-256. It budgets for twice the bytes still missing
+or damaged, using the same placement rules. Skali copies those files again,
+then verifies the entire copy. Unexpected keys, invalid source
 digests and failed reads stop the retry. This extra pass can extend the
 write pause. After S3 is committed, retries finish the rollout on S3.
 

@@ -3,6 +3,7 @@ package seaweed
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -18,6 +19,29 @@ import (
 	"github.com/Hinkolas/skali/internal/layout"
 	"github.com/Hinkolas/skali/internal/platform"
 )
+
+// MinFreeSpacePercent protects the operating system and other workloads on managed storage hosts.
+const MinFreeSpacePercent = 10
+
+// MasterSettings reads the replication target and volume limit from the managed master.
+func MasterSettings(containers []corev1.Container) (replication string, limit int) {
+	// The substrate keeps the target when a server disappears. Inferring
+	// replication from the surviving nodes would hide a lost copy.
+	for _, c := range containers {
+		if c.Name != "master" {
+			continue
+		}
+		for _, arg := range c.Args {
+			if code, ok := strings.CutPrefix(arg, "-defaultReplication="); ok {
+				replication = code
+			}
+			if size, ok := strings.CutPrefix(arg, "-volumeSizeLimitMB="); ok {
+				limit, _ = strconv.Atoi(size)
+			}
+		}
+	}
+	return replication, limit
+}
 
 // FilerStoreSecret carries the filer's WEED_POSTGRES2_* store config,
 // derived from the metadata system claim's outputs. Env only lands at
@@ -484,7 +508,7 @@ func renderVolumes(spec StoreSpec) *appsv1.DaemonSet {
 							"-max=0",
 							fmt.Sprintf("-port=%d", VolumePort),
 							fmt.Sprintf("-port.grpc=%d", VolumeGRPCPort),
-							"-minFreeSpacePercent=10",
+							fmt.Sprintf("-minFreeSpacePercent=%d", MinFreeSpacePercent),
 							"-mserver=" + masterPeers(spec.Namespace, spec.Masters),
 						},
 						Ports: []corev1.ContainerPort{

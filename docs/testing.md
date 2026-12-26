@@ -130,7 +130,7 @@ task test:cluster:registry-upgrade -- pair
 
 The test builds the old CLI and host services from the local `v0.1.4`
 Git tag and uses its published control-plane image. It stamps the checkout
-as `v0.1.5-rc.1` for the test only. The guests import the images into k3s
+as `v0.1.5-rc.2` for the test only. The guests import the images into k3s
 and serve candidate binaries, release metadata and checksums on loopback.
 This exercises the actual upgrade and CLI handoff without publishing a
 release. Both versions use the same k3s pin. The second scenario adds an
@@ -138,7 +138,8 @@ agent with registry and object-storage capabilities. The test checks the
 ready registry replica count and asks the SeaweedFS master for the storage
 hosts of each writable registry volume.
 
-The fixture pushes a tagged OCI image with eight 8 MiB layers. It kills the
+The fixture pushes a tagged OCI image with ten 64 MiB layers, runs the
+read-only capacity check and crosses the 512 MiB recheck interval. It kills the
 coordinator after the first verified object and again after commit. After
 the update succeeds, it checks the original claim UID, the 24-hour deadline
 and every image digest. It disconnects the S3 service, advances only the
@@ -158,7 +159,7 @@ Do not publish it. Use `task lima:down` only when both installer VMs can
 be discarded.
 
 To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
-`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.1
+`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.2
 CLI builds respectively. Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.
 This uses a temporary configuration, release cache and simulated API to
 check version dispatch, a single submission and operation-specific approval.
