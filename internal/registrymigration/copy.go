@@ -53,7 +53,30 @@ func (b bucket) list(ctx context.Context) (map[string]int64, error) {
 }
 
 func (b bucket) put(ctx context.Context, key string, r io.Reader, n int64) error {
-	_, err := b.client.PutObject(ctx, registrys3.Bucket, b.prefix+key, r, n, minio.PutObjectOptions{})
+	// MinIO retries single PUTs by seeking back to the start, even when
+	// its progress wrapper sits on a one-way tar reader. Hash the source
+	// only once and give the SDK a replayable body. For multipart uploads
+	// the SDK already buffers and rewinds each part independently.
+	const partSize = 16 << 20
+	if n < 0 {
+		return errors.New("negative registry object size")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if n <= partSize {
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return fmt.Errorf("read registry object for upload: %w", err)
+		}
+		r = bytes.NewReader(buf)
+	}
+	opts := minio.PutObjectOptions{}
+	// Let the SDK scale up the part size beyond S3's 10,000-part limit.
+	if n <= partSize*10_000 {
+		opts.PartSize = partSize
+	}
+	_, err := b.client.PutObject(ctx, registrys3.Bucket, b.prefix+key, r, n, opts)
 	return err
 }
 
