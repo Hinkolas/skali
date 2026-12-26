@@ -30,7 +30,7 @@ func legacyApprovalStatus(target, id string) *updates.Status {
 }
 
 func TestLegacyDispatchApproval(t *testing.T) {
-	const target = "v0.1.5-rc.1"
+	const target = "v0.1.5-rc.2"
 	withCLIVersion(t, target)
 	id := uuid.NewString()
 	status := legacyApprovalStatus(target, id)
@@ -94,9 +94,9 @@ func TestLegacyApprovalNeedsPinnedVersion(t *testing.T) {
 func TestLegacyUpgradeBinaries(t *testing.T) {
 	old, current := os.Getenv("SKALI_TEST_CLI_014"), os.Getenv("SKALI_TEST_CLI_015")
 	if old == "" || current == "" {
-		t.Skip("requires v0.1.4 and v0.1.5-rc.1 CLI fixtures")
+		t.Skip("requires v0.1.4 and v0.1.5-rc.2 CLI fixtures")
 	}
-	const target = "v0.1.5-rc.1"
+	const target = "v0.1.5-rc.2"
 	id := uuid.NewString()
 	var stage atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

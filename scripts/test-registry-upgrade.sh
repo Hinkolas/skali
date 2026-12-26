@@ -13,7 +13,7 @@ esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 old=v0.1.4
-target=v0.1.5-rc.1
+target=v0.1.5-rc.2
 image=ghcr.io/hinkolas/skalid
 guest=/tmp/rehearsal
 
@@ -135,6 +135,12 @@ UNIT
 systemctl daemon-reload
 systemctl restart skali-coordinator
 python3 guest.py seed
+# v0.1.4 finishes init before the object store's first reconciliation.
+for resource in statefulset/seaweed-master daemonset/seaweed-volume deployment/seaweed-filer; do
+  k3s kubectl -n skali-platform wait --for=create "$resource" --timeout=120s
+  k3s kubectl -n skali-platform rollout status "$resource" --timeout=120s
+done
+new/skali cluster migrate-registry --check
 systemd-run --unit=skali-rehearsal-watch --working-directory=/tmp/rehearsal --collect \
   --property=RuntimeMaxSec=1800 python3 guest.py interrupt
 python3 guest.py upgrade

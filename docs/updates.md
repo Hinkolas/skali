@@ -135,6 +135,9 @@ copy of the data.
 
 Before updating, check the [storage and capacity requirements](storage.md#migrate-a-filesystem-registry).
 Apply any missing `object-storage` placement **before** starting the update.
+On a cluster with an existing store, run `sudo skali cluster migrate-registry --check`
+on a controller using the new CLI first. Older coordinators can start
+upgrading hosts before the migration code gets to check capacity.
 
 In Studio or the Apple app, open **Software Update**, choose **Review update**
 and approve the migration during a maintenance window. The interactive CLI
