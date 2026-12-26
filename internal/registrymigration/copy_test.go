@@ -136,7 +136,7 @@ func TestColdPullTraversesIndex(t *testing.T) {
 	defer srv.Close()
 	inv := inventory{pulls: []pull{{"team/app", "manifests", "latest", d}}}
 	check := func() error {
-		return inv.verify(t.Context(), srv.URL, func(string) (string, error) { return "test", nil }, false)
+		return inv.verify(t.Context(), web, srv.URL, func(string) (string, error) { return "test", nil }, false)
 	}
 	require.NoError(t, check())
 	data["/v2/team/app/blobs/"+cfg] = "tampered"
@@ -167,7 +167,7 @@ func TestRetryRepairsOnlyUnverifiedObjects(t *testing.T) {
 	check := func() (copyPlan, error) {
 		existing, err := dst.list(ctx)
 		require.NoError(t, err)
-		return planRetry(ctx, archive(t, files), dst, existing)
+		return planRetry(ctx, archive(t, files), dst, existing, nil)
 	}
 	plan, err := check()
 	require.NoError(t, err)
@@ -206,7 +206,26 @@ func TestRetryReadErrorDoesNotAuthorizeOverwrite(t *testing.T) {
 	dst := unavailableBucket{&memoryBucket{data: map[string][]byte{key: []byte("v")}}}
 	existing, err := dst.list(ctx)
 	require.NoError(t, err)
-	_, err = planRetry(ctx, archive(t, map[string]string{key: "x"}), dst, existing)
+	_, err = planRetry(ctx, archive(t, map[string]string{key: "x"}), dst, existing, nil)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.Zero(t, dst.puts)
+}
+
+func TestRetryReportsSourceBytesBeforeReuse(t *testing.T) {
+	key := tree + "repositories/team/test/link"
+	files := map[string]string{key: "already copied"}
+	dst := &memoryBucket{data: map[string][]byte{key: []byte(files[key])}}
+	existing, err := dst.list(t.Context())
+	require.NoError(t, err)
+	var calls int
+	_, err = planRetry(t.Context(), archive(t, files), dst, existing, func(count int, n int64) error {
+		calls++
+		require.Equal(t, 1, count)
+		require.EqualValues(t, len(files[key]), n)
+		return context.Canceled
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 1, calls)
+	require.Contains(t, existing, key)
 	require.Zero(t, dst.puts)
 }

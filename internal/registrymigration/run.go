@@ -16,7 +16,6 @@ import (
 	"github.com/Hinkolas/skali/internal/installer/host"
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
-	"github.com/Hinkolas/skali/internal/platform"
 	"github.com/Hinkolas/skali/internal/registrytoken"
 	"github.com/Hinkolas/skali/internal/version"
 )
@@ -283,11 +282,11 @@ func (m *migration) transfer(ctx context.Context) error {
 	if err := m.applier.WaitRegistryStorage(ctx); err != nil {
 		return err
 	}
-	dst, err := m.destination(ctx)
+	dst, closeDestination, err := m.destination(ctx)
 	if err != nil {
 		return err
 	}
-	defer m.ForgetServiceAddress(platform.Namespace, platform.S3Service, platform.S3Port)
+	defer closeDestination()
 	if err := m.checkStore(ctx); err != nil {
 		return err
 	}
@@ -302,7 +301,7 @@ func (m *migration) transfer(ctx context.Context) error {
 		if err := m.checkSourceSpace(ctx); err != nil {
 			return err
 		}
-		if err := (inventory{}).verify(ctx, "https://"+m.profile.Production.RegistryDomain, nil, true); err != nil {
+		if err := (inventory{}).verify(ctx, web, "https://"+m.profile.Production.RegistryDomain, nil, true); err != nil {
 			return fmt.Errorf("public registry preflight: %w", err)
 		}
 		if err := m.advance(ctx, clusterstate.RegistryCopying); err != nil {
@@ -345,17 +344,18 @@ func (m *migration) transfer(ctx context.Context) error {
 	if err := m.readOnly(ctx, m.target, layout.RegistryS3, true); err != nil {
 		return err
 	}
-	address, stop, err := m.ForwardPodPort(ctx, ns, selector+bundle.RegistryPreview, 5000)
-	if err != nil {
-		return err
-	}
-	defer stop()
+	const previewHost = bundle.RegistryPreview + ":5000"
+	preview := *web
+	preview.Transport = forwardTransport(ctx, previewHost, func(ctx context.Context) (string, func(), error) {
+		return m.ForwardPodPort(ctx, ns, selector+bundle.RegistryPreview, 5000)
+	})
+	defer preview.CloseIdleConnections()
 	signer, err := registrytoken.LoadSigner([]byte(m.profile.Production.TokenKeyPEM))
 	if err != nil {
 		return err
 	}
 	token := pullToken(signer)
-	if err := inv.verify(ctx, "http://"+address, token, false); err != nil {
+	if err := inv.verify(ctx, &preview, "http://"+previewHost, token, false); err != nil {
 		return err
 	}
 	if err := m.report(ctx, "Checking node and public registry pulls. Writes remain paused."); err != nil {
@@ -366,10 +366,10 @@ func (m *migration) transfer(ctx context.Context) error {
 		return err
 	}
 	defer m.ForgetServiceAddress(ns, "skalid", 7070)
-	if err := inv.verify(ctx, fmt.Sprintf("http://127.0.0.1:%d", bundle.RegistryNodePort), m.nodeToken(ctx), true); err != nil {
+	if err := inv.verify(ctx, web, fmt.Sprintf("http://127.0.0.1:%d", bundle.RegistryNodePort), m.nodeToken(ctx), true); err != nil {
 		return err
 	}
-	if err := inv.verify(ctx, "https://"+m.profile.Production.RegistryDomain, token, true); err != nil {
+	if err := inv.verify(ctx, web, "https://"+m.profile.Production.RegistryDomain, token, true); err != nil {
 		return err
 	}
 	if err := m.checkStore(ctx); err != nil {

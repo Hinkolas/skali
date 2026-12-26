@@ -54,8 +54,17 @@ func Open(ctx context.Context, gateway Gateway, access, key string) (*minio.Clie
 	if err != nil {
 		return nil, err
 	}
+	return OpenWithTransport(address, access, key, http.DefaultTransport)
+}
+
+// OpenWithTransport separates the signed S3 authority from how the migration
+// coordinator reaches it across successive Kubernetes port-forwards.
+func OpenWithTransport(address, access, key string, transport http.RoundTripper) (*minio.Client, error) {
+	if access == "" || key == "" {
+		return nil, errors.New("missing registry S3 credentials")
+	}
 	return minio.New(address, &minio.Options{
-		Transport:    http.DefaultTransport,
+		Transport:    transport,
 		Creds:        credentials.NewStaticV4(access, key, ""),
 		Region:       Region,
 		BucketLookup: minio.BucketLookupPath,

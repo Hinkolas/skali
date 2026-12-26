@@ -25,7 +25,7 @@ var web = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(*http.Requ
 // Read every current tag, digest-only revision and linked blob through
 // Distribution. Follow descriptors too: an absent layer link must fail
 // even when all files that still existed on disk copied successfully.
-func (inv inventory) verify(ctx context.Context, base string, token func(string) (string, error), sample bool) error {
+func (inv inventory) verify(ctx context.Context, client *http.Client, base string, token func(string) (string, error), sample bool) error {
 	pending := inv.pulls
 	if sample {
 		for _, p := range pending {
@@ -42,7 +42,7 @@ func (inv inventory) verify(ctx context.Context, base string, token func(string)
 		if err != nil {
 			return err
 		}
-		res, err := get(req)
+		res, err := get(client, req)
 		if err != nil {
 			return err
 		}
@@ -63,7 +63,7 @@ func (inv inventory) verify(ctx context.Context, base string, token func(string)
 		if err != nil {
 			return err
 		}
-		m, err := p.read(ctx, base, bearer)
+		m, err := p.read(ctx, client, base, bearer)
 		if err != nil {
 			return fmt.Errorf("pull %s/%s/%s via %s: %w", p.repo, p.kind, p.ref, base, err)
 		}
@@ -80,7 +80,7 @@ func (inv inventory) verify(ctx context.Context, base string, token func(string)
 	return nil
 }
 
-func (p pull) read(ctx context.Context, base, bearer string) (manifest, error) {
+func (p pull) read(ctx context.Context, client *http.Client, base, bearer string) (manifest, error) {
 	var m manifest
 	if strings.ContainsAny(p.ref, "/?#%") || p.ref == "." || p.ref == ".." || p.ref == "" {
 		return m, fmt.Errorf("invalid registry reference %q", p.ref)
@@ -92,7 +92,7 @@ func (p pull) read(ctx context.Context, base, bearer string) (manifest, error) {
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
 	req.Header.Set("Accept-Encoding", "identity")
-	res, err := get(req)
+	res, err := get(client, req)
 	if err != nil {
 		return m, err
 	}
@@ -126,9 +126,9 @@ func pullToken(signer *registrytoken.Signer) func(string) (string, error) {
 
 // Traefik can briefly route to a terminating endpoint after a rollout.
 // Retry gateway failures only. Never excuse a missing or corrupt object.
-func get(req *http.Request) (*http.Response, error) {
+func get(client *http.Client, req *http.Request) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
-		res, err := web.Do(req)
+		res, err := client.Do(req)
 		if err != nil || attempt == 5 || (res.StatusCode != 502 && res.StatusCode != 503 && res.StatusCode != 504) {
 			return res, err
 		}
