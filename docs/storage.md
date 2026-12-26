@@ -138,6 +138,13 @@ Evaluate each dependency when planning maintenance.
 | Two storage hosts | After replication converges, the data has two copies. There is still one master. Losing its host can interrupt pulls and the remaining host cannot place new two-copy volumes alone. |
 | Three or more storage hosts | Three masters can retain quorum after one loss. Volumes still target two copies. Verify the surviving filer and metadata database before relying on pulls. |
 
+Before removing a storage host, check master placement with
+`sudo k3s kubectl -n skali-platform get pods -o wide`. On a two-host
+cluster, keep the node running `seaweed-master-0`. Its local volume pins
+the master to that node. Removing it can leave the master pending even
+when Skali reports the new topology has converged. Automatic cleanup
+of the old registry claim leaves the SeaweedFS master volume in place.
+
 Expect retries while Kubernetes and SeaweedFS detect a lost host. In a
 two-host test, the non-master host went offline. A bucket listing worked
 while a blob pull timed out after 20 seconds. A retry took 30 seconds and

@@ -195,6 +195,9 @@ func (m *migration) copySource(ctx context.Context, dst bucket) (inventory, erro
 				return ctx.Err()
 			}
 			last = time.Now()
+			if n == 1 {
+				return m.report(ctx, "Copying registry images to S3. Verified the first object. Writes remain paused.")
+			}
 			return m.report(ctx, fmt.Sprintf("Copying registry images to S3. Verified %d objects (%.1f MiB). Writes remain paused.", n, float64(size)/(1<<20)))
 		})
 		return e

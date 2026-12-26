@@ -116,6 +116,47 @@ the source directory to disappear and pulls the migrated content again.
 The test uses a temporary TLS certificate
 and a private mount namespace for test DNS.
 
+### Coordinated registry upgrade rehearsal
+
+Run the following on the dedicated Ubuntu Lima hosts with no existing
+Skali installation. The two commands exercise separate fresh clusters.
+Wait for the first run to uninstall before starting the second.
+
+```sh
+task lima:up
+task test:cluster:registry-upgrade
+task test:cluster:registry-upgrade -- pair
+```
+
+The test builds the old CLI and host services from the local `v0.1.4`
+Git tag and uses its published control-plane image. It stamps the checkout
+as `v0.1.5-rc.1` for the test only. The guests import the images into k3s
+and serve candidate binaries, release metadata and checksums on loopback.
+This exercises the actual upgrade and CLI handoff without publishing a
+release. Both versions use the same k3s pin. The second scenario adds an
+agent with registry and object-storage capabilities. The test checks the
+ready registry replica count and asks the SeaweedFS master for the storage
+hosts of each writable registry volume.
+
+The fixture pushes a tagged OCI image with eight 8 MiB layers. It kills the
+coordinator after the first verified object and again after commit. After
+the update succeeds, it checks the original claim UID, the 24-hour deadline
+and every image digest. It disconnects the S3 service, advances only the
+disposable journal's retention deadline and verifies that cleanup is
+blocked. After reconnecting S3 it checks that a pod with a read-only
+mount still prevents deletion. It removes the pod, advances the retry
+deadline and restarts the coordinator during reclamation. The final checks
+require the old claim, volume and directory to be gone, the source agent's
+confirmation and a cold containerd pull of the original digest through the
+node's registry configuration.
+
+Successful runs uninstall the test cluster. Failures leave the VMs for
+diagnosis. Inspect the guest's `/tmp/rehearsal` directory and the systemd
+journals for `skali-rehearsal-watch`, `skali-coordinator` and
+`skali-node-agent`. The rehearsal directory includes temporary credentials.
+Do not publish it. Use `task lima:down` only when both installer VMs can
+be discarded.
+
 To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
 `SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.1
 CLI builds respectively. Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.

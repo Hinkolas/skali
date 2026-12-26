@@ -194,6 +194,17 @@ func (m *migration) retireSource(ctx context.Context, state *clusterstate.State,
 }
 
 func managedBinding(pvc *corev1.PersistentVolumeClaim, pv *corev1.PersistentVolume, node string) bool {
+	// Current k3s provisions local volumes. Existing installations can
+	// still have hostPath volumes from an older local-path-provisioner.
+	var path string
+	switch {
+	case pv.Spec.Local != nil && pv.Spec.HostPath == nil:
+		path = pv.Spec.Local.Path
+	case pv.Spec.HostPath != nil && pv.Spec.Local == nil:
+		path = pv.Spec.HostPath.Path
+	default:
+		return false
+	}
 	ref, affinity := pv.Spec.ClaimRef, pv.Spec.NodeAffinity
 	if node == "" || pvc.ResourceVersion == "" || pv.ResourceVersion == "" ||
 		pvc.Status.Phase != corev1.ClaimBound || pv.Status.Phase != corev1.VolumeBound || pv.DeletionTimestamp != nil ||
@@ -201,8 +212,8 @@ func managedBinding(pvc *corev1.PersistentVolumeClaim, pv *corev1.PersistentVolu
 		pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != "local-path" || pv.Spec.StorageClassName != "local-path" ||
 		pv.Annotations["pv.kubernetes.io/provisioned-by"] != "rancher.io/local-path" ||
 		pv.Spec.PersistentVolumeReclaimPolicy != corev1.PersistentVolumeReclaimDelete ||
-		pv.Name != "pvc-"+string(pvc.UID) || pv.Spec.HostPath == nil || pv.Spec.HostPath.Path == "" ||
-		pv.Spec.HostPath.Path != clusterstate.RegistrySourcePath(string(pvc.UID)) ||
+		pv.Name != "pvc-"+string(pvc.UID) || path == "" ||
+		path != clusterstate.RegistrySourcePath(string(pvc.UID)) ||
 		affinity == nil || affinity.Required == nil || len(affinity.Required.NodeSelectorTerms) != 1 {
 		return false
 	}

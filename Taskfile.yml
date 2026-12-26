@@ -305,6 +305,11 @@ tasks:
     cmds:
       - TEST_SKALI_CLUSTER=1 go test -timeout 50m -count=1 -run 'TestClusterEndToEnd' ./cmd/skali/...
 
+  test:cluster:registry-upgrade:
+    desc: Rehearse v0.1.4 registry migration and interrupted cleanup on fresh installer VMs (pass -- pair for two nodes)
+    cmds:
+      - scripts/test-registry-upgrade.sh {{.CLI_ARGS}}
+
   # --- Test infrastructure ---
 
   k3d:up:

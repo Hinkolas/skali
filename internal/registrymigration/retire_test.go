@@ -47,7 +47,7 @@ func retirementFixture(t *testing.T) (*migration, *clusterstate.State, *fake.Cli
 	pv := &corev1.PersistentVolume{
 		ObjectMeta: metav1.ObjectMeta{Name: pvc.Spec.VolumeName, UID: "pv-uid", ResourceVersion: "34", Annotations: map[string]string{"pv.kubernetes.io/provisioned-by": "rancher.io/local-path"}},
 		Spec: corev1.PersistentVolumeSpec{
-			PersistentVolumeSource:        corev1.PersistentVolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: clusterstate.RegistrySourcePath(sourceUID)}},
+			PersistentVolumeSource:        corev1.PersistentVolumeSource{Local: &corev1.LocalVolumeSource{Path: clusterstate.RegistrySourcePath(sourceUID)}},
 			ClaimRef:                      &corev1.ObjectReference{UID: pvc.UID, Name: pvc.Name, Namespace: ns},
 			PersistentVolumeReclaimPolicy: corev1.PersistentVolumeReclaimDelete, StorageClassName: class,
 			NodeAffinity: &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
@@ -127,7 +127,7 @@ func TestRetireSourceSafetyChecks(t *testing.T) {
 			case "node":
 				pv.Spec.NodeAffinity.Required.NodeSelectorTerms[0].MatchExpressions[0].Values = []string{"other"}
 			case "directory":
-				pv.Spec.HostPath.Path = "/other"
+				pv.Spec.Local.Path = "/other"
 			case "pod":
 				now := metav1.Now()
 				_, err = core.Pods(ns).Create(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "terminating", Namespace: ns, DeletionTimestamp: &now}, Spec: corev1.PodSpec{Volumes: []corev1.Volume{{VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claimName}}}}}}, metav1.CreateOptions{})
@@ -226,4 +226,22 @@ func TestReclaimStallKeepsHostPinned(t *testing.T) {
 	require.ErrorContains(t, m.retireSource(ctx, s, false, nil), "provisioner")
 	require.Equal(t, clusterstate.RegistryComplete, m.journal.Phase)
 	require.Contains(t, m.journal.RetireError, "provisioner")
+}
+
+func TestRegistryLocalPathVolumeTypes(t *testing.T) {
+	_, _, client := retirementFixture(t)
+	core := client.CoreV1()
+	pvc, err := core.PersistentVolumeClaims(ns).Get(t.Context(), claimName, metav1.GetOptions{})
+	require.NoError(t, err)
+	pv, err := core.PersistentVolumes().Get(t.Context(), pvc.Spec.VolumeName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.True(t, managedBinding(pvc, pv, "host"))
+	pv.Spec.HostPath = &corev1.HostPathVolumeSource{Path: pv.Spec.Local.Path}
+	require.False(t, managedBinding(pvc, pv, "host"))
+	pv.Spec.Local = nil
+	require.True(t, managedBinding(pvc, pv, "host"))
+	pv.Spec.HostPath.Path = "/other"
+	require.False(t, managedBinding(pvc, pv, "host"))
+	pv.Spec.HostPath = nil
+	require.False(t, managedBinding(pvc, pv, "host"))
 }
