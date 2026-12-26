@@ -136,28 +136,21 @@ func (m *migration) destination(ctx context.Context) (bucket, func(), error) {
 }
 
 func (m *migration) stream(ctx context.Context, consume func(io.Reader) error) error {
-	// A retry may open the source twice, once for planning and once
-	// for copying. A claim recreated under the same name is a new source.
-	uid, err := m.sourceClaim(ctx)
-	if err != nil {
-		return err
-	}
-	if uid == "" || uid != m.journal.ClaimUID {
-		return errors.New("source claim was replaced before reading the registry")
-	}
-	pod, err := m.sourcePod(ctx, true)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	r, w := io.Pipe()
-	defer r.Close()
-	go func() {
-		err := m.ExecStream(ctx, ns, pod, "registry", []string{"tar", "-C", "/var/lib/registry", "-cf", "-", "."}, kube.ExecStreamOptions{Stdout: w, Stderr: io.Discard})
-		w.CloseWithError(err)
-	}()
-	return consume(r)
+	return streamArchive(ctx, func(blocks int64) (*archiveReader, error) {
+		// Check the source on every new exec, including reconnects.
+		uid, err := m.sourceClaim(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if uid == "" || uid != m.journal.ClaimUID {
+			return nil, errors.New("source claim was replaced before reading the registry")
+		}
+		pod, err := m.sourcePod(ctx, true)
+		if err != nil {
+			return nil, err
+		}
+		return openArchive(ctx, m.Client, ns, pod, blocks), nil
+	}, func(message string) error { return m.report(ctx, message) }, consume)
 }
 
 func (m *migration) copySource(ctx context.Context, dst bucket) (inventory, error) {

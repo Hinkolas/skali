@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 OLD = "v0.1.4"
-NEW = "v0.1.5-rc.2"
+NEW = Path("/tmp/rehearsal/target-version").read_text().strip()
 EMAIL = "admin@skali.e2e.test"
 REPO = "cache/docker.io/library/alpine"
 REG = f"http://127.0.0.1:30500/v2/{REPO}/"

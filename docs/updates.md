@@ -184,9 +184,22 @@ store. Do not start a separate topology apply during the update.
 
 The coordinator starts the target `skalid` image to provision the private
 bucket, pauses registry writes and verifies the copy and pull routes.
-Progress shows verified objects and bytes. A retry rechecks copied objects,
-so its count can restart. Once the coordinator commits S3, a retry can only
-finish the S3 rollout. The displayed release changes after final verification.
+Progress shows verified objects and bytes. If the source connection drops,
+the running coordinator can reconnect up to five times per scan or copy pass.
+The registry pod rereads the completed 4 MiB blocks locally. The coordinator
+checks their combined SHA-256 digest before resuming the interrupted block.
+A mismatch stops the migration.
+
+These checkpoints last only for the current pass. After a coordinator restart
+or a manual **Retry**, the copy rechecks existing S3 objects, so the count can
+restart. Once the coordinator commits S3, a retry can only finish the S3
+rollout. The displayed release changes after final verification.
+
+The update percentage counts release steps. During the copy, follow the
+object count as well as the byte count. Thousands of small tag and layer
+links can leave the displayed size unchanged. After the copy, Skali checks
+images through a separate read-only registry. This step reads the layers
+again and can take as long as the copy without reporting individual pulls.
 
 If the update stops, fix the reported problem and choose **Retry** or repeat
 `skali cluster upgrade`. Leave the original volume and temporary resources

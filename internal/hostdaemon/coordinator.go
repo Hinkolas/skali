@@ -297,13 +297,17 @@ func (d *CoordinatorDaemon) controlLoop(ctx context.Context, store *clusterstate
 			d.log("cluster reconciliation tick failed", "error", err)
 		case <-ticker.C:
 			if d.NodeID != "" {
-				if _, err := store.Update(ctx, func(state *clusterstate.State) error {
+				// Contention on version reports must not starve lease renewal.
+				reportCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				_, err := store.Update(reportCtx, func(state *clusterstate.State) error {
 					if state.Updates.Coordinators == nil {
 						state.Updates.Coordinators = map[string]clusterstate.CoordinatorReport{}
 					}
 					state.Updates.Coordinators[d.NodeID] = clusterstate.CoordinatorReport{Version: version.Version, LastSeen: time.Now(), RegistryMigration: true}
 					return nil
-				}); err != nil {
+				})
+				cancel()
+				if err != nil {
 					d.log("coordinator version report failed", "error", err)
 				}
 			}
