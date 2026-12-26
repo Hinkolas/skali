@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -121,13 +122,17 @@ func (m *migration) checkDestination(ctx context.Context) error {
 	return nil
 }
 
-func (m *migration) destination(ctx context.Context) (bucket, error) {
+func (m *migration) destination(ctx context.Context) (bucket, func(), error) {
 	secret, err := m.Clientset.CoreV1().Secrets(ns).Get(ctx, registrys3.Secret, metav1.GetOptions{})
 	if err != nil {
-		return bucket{}, err
+		return bucket{}, nil, err
 	}
-	client, err := registrys3.Open(ctx, m.Client, string(secret.Data[registrys3.Access]), string(secret.Data[registrys3.Key]))
-	return bucket{client, registrys3.MigrationRoot(m.journal.ID) + "/"}, err
+	host := strings.TrimPrefix(platform.InternalS3Endpoint(), "http://")
+	transport := forwardTransport(ctx, host, func(ctx context.Context) (string, func(), error) {
+		return m.ForwardPodPort(ctx, platform.Namespace, "app="+seaweed.FilerService, platform.S3Port)
+	})
+	client, err := registrys3.OpenWithTransport(host, string(secret.Data[registrys3.Access]), string(secret.Data[registrys3.Key]), transport)
+	return bucket{client, registrys3.MigrationRoot(m.journal.ID) + "/"}, transport.CloseIdleConnections, err
 }
 
 func (m *migration) stream(ctx context.Context, consume func(io.Reader) error) error {
@@ -167,7 +172,14 @@ func (m *migration) copySource(ctx context.Context, dst bucket) (inventory, erro
 		}
 		err = m.stream(ctx, func(r io.Reader) error {
 			var e error
-			plan, e = planRetry(ctx, r, dst, existing)
+			last := time.Now()
+			plan, e = planRetry(ctx, r, dst, existing, func(n int, size int64) error {
+				if m.claim == nil || time.Since(last) < 15*time.Second {
+					return ctx.Err()
+				}
+				last = time.Now()
+				return m.report(ctx, fmt.Sprintf("Rechecking copied registry objects. Scanned %d source files (%.1f MiB). Writes remain paused.", n, float64(size)/(1<<20)))
+			})
 			return e
 		})
 		if err != nil {

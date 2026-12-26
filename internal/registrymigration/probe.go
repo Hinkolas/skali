@@ -30,10 +30,11 @@ func (m *migration) verifyWritable(ctx context.Context) error {
 		return err
 	}
 	defer m.ForgetServiceAddress(platform.Namespace, platform.S3Service, platform.S3Port)
-	dst, err := m.destination(ctx)
+	dst, closeDestination, err := m.destination(ctx)
 	if err != nil {
 		return err
 	}
+	defer closeDestination()
 	if sample := m.journal.SampleDigest; sample != "" {
 		if err := verifyBlob(ctx, dst, sample); err != nil {
 			return fmt.Errorf("check migrated manifest: %w", err)
@@ -116,7 +117,7 @@ func probeRegistry(ctx context.Context, base, repo, token string, dst destinatio
 		return err
 	}
 	for _, p := range []pull{{repo, "manifests", sum, sum}, {repo, "blobs", hash, hash}} {
-		if _, err := p.read(ctx, base, token); err != nil {
+		if _, err := p.read(ctx, web, base, token); err != nil {
 			return err
 		}
 	}

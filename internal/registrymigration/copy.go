@@ -77,8 +77,10 @@ type copyPlan struct {
 	remaining int64
 }
 
-func planRetry(ctx context.Context, archive io.Reader, dst destination, existing map[string]int64) (copyPlan, error) {
+func planRetry(ctx context.Context, archive io.Reader, dst destination, existing map[string]int64, scanned func(int, int64) error) (copyPlan, error) {
 	plan := copyPlan{reuse: make(map[string]int64)}
+	var count int
+	var bytesRead int64
 	err := walkTree(archive, func(key string, r io.Reader, size int64) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -89,6 +91,13 @@ func planRetry(ctx context.Context, archive io.Reader, dst destination, existing
 		}
 		if err := checkBlob(key, sum); err != nil {
 			return err
+		}
+		count++
+		bytesRead += size
+		if scanned != nil {
+			if err := scanned(count, bytesRead); err != nil {
+				return err
+			}
 		}
 		if n, ok := existing[key]; ok {
 			delete(existing, key)
