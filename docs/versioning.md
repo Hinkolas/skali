@@ -137,7 +137,16 @@ release is not newer than home; otherwise the observation stops and the error
 names `skali upgrade --version` followed by `skali cluster upgrade --wait` to
 resume watching. The internal `--observe-operation` path cannot submit, resume
 or retry an upgrade. It verifies that the observed operation is still the
-accepted one; handoffs are bounded.
+accepted one. Handoffs are bounded.
+
+During an upgrade from v0.1.4, the launcher keeps an explicit
+`--approve-registry-migration` decision for an exact release. The old CLI
+receives only flags it understands. When the target API requests consent,
+the read-only observer returns the operation ID through a private temporary
+file. The launcher dispatches a separate resume to the target release.
+It rechecks the pinned installation, operation ID, release and pending
+approval token before sending consent. Other failures require an explicit
+retry. Closing the launcher before approval leaves the decision pending.
 
 ## 4. Manifest review and stored document schemas
 

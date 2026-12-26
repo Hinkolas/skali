@@ -19,6 +19,7 @@ final class ClusterSession {
     /// The last update poll failed (the control plane restarts mid-update);
     /// the last document stays on screen.
     private(set) var updatesDisconnected = false
+    @ObservationIgnored private var updateRead = 0
 
     /// The Backups screen's state: the summary, or what stands in for it.
     private(set) var backups: BackupsState = .unknown
@@ -112,7 +113,7 @@ final class ClusterSession {
         async let nodes = try? api.nodes()
         async let users = try? api.users()
         async let pools = try? api.databasePools()
-        async let updates = try? api.updateStatus()
+        async let updates: Void = refreshUpdates()
         async let backup = Result { try await api.backupTarget() }
         async let objectStore = Result { try await api.objectStore() }
         let target: SystemOverview.Backup = switch await backup {
@@ -120,9 +121,10 @@ final class ClusterSession {
         case .success(nil): .none
         case .failure: .unavailable
         }
-        system = SystemOverview(
-            nodes: await nodes, pools: await pools, updates: await updates, backup: target,
-            objectStore: system.objectStore)
+        system.nodes = await nodes
+        system.pools = await pools
+        system.backup = target
+        await updates
         if let users = await users { self.users = users }
         if let meta = await meta { self.meta = meta }
         // The object store reads the master live, by far the slowest of
@@ -151,14 +153,14 @@ final class ClusterSession {
         async let nodes = try? api.nodes()
         async let metrics = try? api.nodeMetrics(window: .hour)
         async let storage = try? api.nodeStorage()
-        async let updates = try? api.updateStatus()
+        async let updates: Void = refreshUpdates()
         if let nodes = await nodes { system.nodes = nodes }
         let metricsValue = await metrics
         let storageValue = await storage
         if metricsValue != nil || storageValue != nil {
             nodeUsage = NodeUsage.byNode(metrics: metricsValue, storage: storageValue)
         }
-        if let updates = await updates { system.updates = updates }
+        await updates
     }
 
     /// The pools and their newest usage sample (one metrics read per pool;
@@ -213,14 +215,30 @@ final class ClusterSession {
         system.objectStore = .set(store)
     }
 
+    /// Every three seconds while an update runs (the control plane restarts
+    /// along the way), once a minute otherwise; only while on screen.
+    func pollUpdates() async {
+        while !Task.isCancelled {
+            let running = system.updates?.summary.state == .updating
+            try? await Task.sleep(for: .seconds(running || updatesDisconnected ? 3 : 60))
+            guard !Task.isCancelled else { return }
+            await refreshUpdates()
+        }
+    }
+
     /// Re-reads the update document, keeping the last one when the cluster
     /// does not answer.
     func refreshUpdates() async {
+        updateRead += 1
+        let request = updateRead
         do {
-            system.updates = try await api.updateStatus()
+            let status = try await api.updateStatus()
+            guard request == updateRead, !Task.isCancelled else { return }
+            system.updates = status
             updatesDisconnected = false
         } catch is CancellationError {
         } catch {
+            guard request == updateRead, !Task.isCancelled else { return }
             if handleUnauthorized(error) { return }
             updatesDisconnected = true
         }
@@ -361,21 +379,28 @@ final class ClusterSession {
         try await gated { try await self.api.resetPassword(userID: userID, newPassword: newPassword) }
     }
 
+    // A read started before the mutation must not replace the new status.
+    private func acceptUpdate(_ status: UpdateStatus) {
+        updateRead += 1
+        system.updates = status
+        updatesDisconnected = false
+    }
+
     func scanForUpdates() async throws {
-        system.updates = try await gated { try await self.api.scanForUpdates() }
+        acceptUpdate(try await gated { try await self.api.scanForUpdates() })
     }
 
     /// Starts (or finishes) the update to the summary's target release.
-    func applyUpdate(version: String) async throws {
-        system.updates = try await gated { try await self.api.applyUpdate(version: version) }
+    func applyUpdate(version: String, approval: String?) async throws {
+        acceptUpdate(try await gated { try await self.api.applyUpdate(version: version, approval: approval) })
     }
 
-    func resumeUpdate() async throws {
-        system.updates = try await gated { try await self.api.resumeUpdate() }
+    func resumeUpdate(approval: String? = nil) async throws {
+        acceptUpdate(try await gated { try await self.api.resumeUpdate(approval: approval) })
     }
 
     func saveUpdateSettings(_ settings: UpdateSettings) async throws {
-        system.updates = try await gated { try await self.api.saveUpdateSettings(settings) }
+        acceptUpdate(try await gated { try await self.api.saveUpdateSettings(settings) })
     }
 
     /// Signs another session out; revoking is never sudo-gated.

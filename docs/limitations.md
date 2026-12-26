@@ -138,11 +138,16 @@ A namespace that was orphaned before purges existed can only be removed by
 hand (`kubectl delete namespace skali-<environment-id>`); skalid logs
 `orphaned managed namespace retained` for it.
 
-## The registry node cannot be removed
+## Registry availability depends on shared storage
 
-The managed registry uses a local-path volume pinned to its node.
-`skali cluster node remove` refuses to remove that node. Keep it in the
-cluster until a registry relocation workflow is available.
+All managed clusters use [internal S3 storage](storage.md#managed-registry-storage).
+The registry runs on two distinct nodes when two or more have the registry
+capability. Both replicas depend on the same object store and metadata
+database. A single storage node still has only one copy of image data.
+
+For older installations, a coordinated update [moves the registry to S3](storage.md#migrate-a-filesystem-registry)
+and pauses registry writes during the copy. `skali cluster node remove`
+protects the data node until Skali [retires the original volume](storage.md#retire-the-original-volume).
 
 ## Disaster recovery is manual
 

@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/Hinkolas/skali/internal/platform"
+	"github.com/Hinkolas/skali/internal/registrys3"
 )
 
 // Image is the single SeaweedFS pin. Every rendered component uses exactly
@@ -52,7 +53,7 @@ const (
 
 // Region is the advertised S3 region. SeaweedFS accepts any; a stable
 // AWS-shaped default keeps every SDK's validation happy.
-const Region = "us-east-1"
+const Region = registrys3.Region
 
 // Filer paths, the file half of the admin surface, driven over plain filer
 // HTTP. Identities are NOT a file concern: SeaweedFS loads them through its

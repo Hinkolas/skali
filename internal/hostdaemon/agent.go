@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Hinkolas/skali/internal/clusterstate"
+	"github.com/Hinkolas/skali/internal/filelock"
 	"github.com/Hinkolas/skali/internal/installer"
 	"github.com/Hinkolas/skali/internal/installer/host"
 	"github.com/Hinkolas/skali/internal/layout"
@@ -84,8 +86,17 @@ func (a *Agent) Run(ctx context.Context) error {
 				config.Endpoints = append([]string(nil), discovered...)
 			}
 		}
-		if err := installer.CacheCoordinatorState(ctx, a.Runner, response); err != nil {
-			a.log("cache coordinator state failed", "error", err)
+		// The migration owns the local record until the backend and its
+		// root are published. Skip only this cache refresh, never a poll.
+		unlock, lockErr := filelock.TryShared(installer.RegistryMigrationLock)
+		if lockErr != nil {
+			a.log("lock installation record for cache refresh", "error", lockErr)
+		} else if unlock != nil {
+			err := installer.CacheCoordinatorState(ctx, a.Runner, response)
+			unlock()
+			if err != nil {
+				a.log("cache coordinator state failed", "error", err)
+			}
 		}
 		pending = a.report()
 		if response.Action.ID != "" {
@@ -102,6 +113,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			// action schedules this daemon's own removal seconds later.
 			continue
 		}
+		if uid := response.CheckRegistrySource; uid != "" && a.registrySourceGone(ctx, uid) {
+			pending.RegistrySourceGone = uid
+		}
 		delay := response.RetryAfter
 		if delay <= 0 || delay > time.Minute {
 			delay = time.Duration(config.PollSeconds) * time.Second
@@ -110,6 +124,19 @@ func (a *Agent) Run(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+func (a *Agent) registrySourceGone(ctx context.Context, uid string) bool {
+	path := clusterstate.RegistrySourcePath(uid)
+	if path == "" {
+		return false
+	}
+	parent, err := a.Runner.Stat(ctx, filepath.Dir(path))
+	if err != nil || !parent.Exists || !parent.Mode.IsDir() {
+		return false
+	}
+	info, err := a.Runner.Stat(ctx, path)
+	return err == nil && !info.Exists
 }
 
 func (a *Agent) renewIfNeeded(ctx context.Context, config installer.AgentConfig,
@@ -287,6 +314,9 @@ func (a *Agent) execute(ctx context.Context, action clusterstate.AgentAction) (c
 		}
 		if err == nil {
 			report.K3sVersion = record.Versions.K3s
+			if len(action.Capabilities) > 0 {
+				err = installer.PersistNodeCapabilities(ctx, a.Runner, record, action.Capabilities)
+			}
 		}
 	case clusterstate.NodeActionInstall:
 		_, err = installer.Install(ctx, a.Runner, installer.InstallOptions{

@@ -21,7 +21,7 @@ import (
 )
 
 func newClusterUpgradeCommand() *cobra.Command {
-	var yes, wait, recover bool
+	var yes, wait, recover, approveMigration bool
 	var target, remote, observe string
 	command := &cobra.Command{
 		Use:   "upgrade",
@@ -35,7 +35,7 @@ func newClusterUpgradeCommand() *cobra.Command {
 				if imageTarFlag != "" {
 					return errors.New("--recover cannot be combined with --image-tar")
 				}
-				return runRecoveryUpdate(command.Context(), out, reader, target, yes, wait)
+				return runRecoveryUpdate(command.Context(), out, reader, target, yes, wait, approveMigration)
 			}
 			if imageTarFlag == "" {
 				cfg, err := cliconfig.Load()
@@ -52,7 +52,7 @@ func newClusterUpgradeCommand() *cobra.Command {
 					if observe != "" {
 						return waitAPIUpdate(command.Context(), out, api, observe)
 					}
-					return runManagedUpdate(command.Context(), out, reader, api, target, yes, wait)
+					return runManagedUpdate(command.Context(), out, reader, api, target, yes, wait, approveMigration)
 				}
 				if !errors.Is(err, errNoRemote) || observe != "" {
 					return err
@@ -62,9 +62,10 @@ func newClusterUpgradeCommand() *cobra.Command {
 			if target != "" || wait {
 				return errors.New("--version and --wait require a managed cluster")
 			}
-			return runUpgradeFlow(command.Context(), out, reader, yes)
+			return runUpgradeFlow(command.Context(), out, reader, yes, approveMigration)
 		},
 	}
+	command.Flags().BoolVar(&approveMigration, "approve-registry-migration", false, "approve the registry write pause, S3 migration and automatic source deletion after 24 hours")
 	command.Flags().BoolVar(&yes, "yes", false, "skip the confirmation prompt")
 	command.Flags().BoolVar(&wait, "wait", false, "wait for the cluster update to complete")
 	command.Flags().BoolVar(&recover, "recover", false, "submit directly from a controller without API activity checks")
@@ -79,13 +80,18 @@ func newClusterUpgradeCommand() *cobra.Command {
 // node. Servers re-run the k3s script when the pin drifted, then converge
 // the bundle; agents run no bundle, so only k3s moves there. Both the
 // command and the menu's upgrade entry land here.
-func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes bool) error {
+func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes, approveMigration bool) error {
 	if err := requireClusterHost(runtime.GOOS); err != nil {
 		return err
 	}
 	status, err := installer.GatherStatus(ctx, runner())
 	if err != nil {
 		return err
+	}
+	if status.Reconciled != nil {
+		if err := status.Reconciled.CheckRegistryIdle(); err != nil {
+			return err
+		}
 	}
 	detected := status.Host
 	switch detected.State {
@@ -108,6 +114,9 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 		if yes {
 			args = append(args, "--yes")
 		}
+		if approveMigration {
+			args = append(args, "--approve-registry-migration")
+		}
 		d, err := newDispatcher(args)
 		if err != nil {
 			return err
@@ -123,7 +132,7 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 		if err != nil {
 			return fmt.Errorf("select and authenticate a Skali remote first: %w", err)
 		}
-		return runManagedUpdate(ctx, out, reader, api, "", yes, false)
+		return runManagedUpdate(ctx, out, reader, api, "", yes, false, approveMigration)
 	}
 	role := record.Node.Role
 	// A server whose local record never initialized the bundle is a
@@ -190,6 +199,13 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 	opts := installer.InitOptions{Out: out, SkipAdmin: true}
 	var tarData []byte
 	if role == layout.RoleServer && bundleOwner == "" {
+		backend := record.RegistryBackend
+		if status.Reconciled != nil {
+			backend = status.Reconciled.Platform.RegistryBackend
+		}
+		if err := layout.RequireRegistryS3(backend); err != nil {
+			return err
+		}
 		if err := seedInitInputs(reader, promptAllowed, record, &opts); err != nil {
 			return err
 		}
@@ -202,6 +218,9 @@ func runUpgradeFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes
 				return err
 			}
 		} else if err := resolveSkalidImage(reader, promptAllowed, &opts); err != nil {
+			return err
+		}
+		if err := installer.ValidateInitOptions(opts); err != nil {
 			return err
 		}
 	}

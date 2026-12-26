@@ -37,6 +37,7 @@ import (
 	"github.com/Hinkolas/skali/internal/installer/host"
 	skalikube "github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/registrymigration"
 	"github.com/Hinkolas/skali/internal/version"
 )
 
@@ -294,16 +295,13 @@ func (d *CoordinatorDaemon) controlLoop(ctx context.Context, store *clusterstate
 				continue
 			}
 			d.log("cluster reconciliation tick failed", "error", err)
-			_, _ = store.Update(ctx, func(state *clusterstate.State) error {
-				return clusterstate.FailOperation(state, err.Error(), time.Now())
-			})
 		case <-ticker.C:
 			if d.NodeID != "" {
 				if _, err := store.Update(ctx, func(state *clusterstate.State) error {
 					if state.Updates.Coordinators == nil {
 						state.Updates.Coordinators = map[string]clusterstate.CoordinatorReport{}
 					}
-					state.Updates.Coordinators[d.NodeID] = clusterstate.CoordinatorReport{Version: version.Version, LastSeen: time.Now()}
+					state.Updates.Coordinators[d.NodeID] = clusterstate.CoordinatorReport{Version: version.Version, LastSeen: time.Now(), RegistryMigration: true}
 					return nil
 				}); err != nil {
 					d.log("coordinator version report failed", "error", err)
@@ -498,6 +496,10 @@ func (d *CoordinatorDaemon) actionFor(ctx context.Context, store *clusterstate.S
 				return clusterstate.AgentAction{}, err
 			}
 		}
+		if !slices.Contains(from.Nodes[nodeID].Capabilities, layout.CapabilityObjectStorage) &&
+			slices.Contains(target.Nodes[nodeID].Capabilities, layout.CapabilityObjectStorage) {
+			action.Capabilities = slices.Clone(target.Nodes[nodeID].Capabilities)
+		}
 		action.Version = target.Platform.Version
 		coordinator := state.Updates.Coordinators[nodeID]
 		action.RestartCoordinator = target.Nodes[nodeID].Role == layout.RoleServer &&
@@ -643,18 +645,51 @@ func (d *CoordinatorDaemon) actionDone(ctx context.Context, store *clusterstate.
 	return err
 }
 
-func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.Store) error {
+func recordFailure(s *clusterstate.State, id string, err error) error {
+	if s.CurrentOperation != id || s.Decommissioning || s.ReconciliationPaused {
+		return context.Canceled
+	}
+	var failure *migrationFailure
+	if errors.As(err, &failure) && (!s.ReleaseWork.Pending(id) || s.ReleaseWork.Attempt != failure.attempt) {
+		return context.Canceled
+	}
+	if errors.Is(err, errRegistryApproval) {
+		op := s.Operations[id]
+		if op.Phase != clusterstate.OperationPlatform || !s.RegistryApprovalRequired(op) {
+			return context.Canceled
+		}
+		op.AwaitingRegistryApproval = true
+		s.Operations[id] = op
+	}
+	return clusterstate.FailOperation(s, err.Error(), time.Now())
+}
+
+func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.Store) (result error) {
 	state, err := store.Load(ctx)
 	if err != nil {
 		return err
 	}
 	if state.CurrentOperation == "" {
-		return nil
+		return registrymigration.ReconcileSource(ctx, store, d.Runner, state)
 	}
 	if state.Decommissioning || state.ReconciliationPaused {
 		return nil
 	}
-	operation := state.Operations[state.CurrentOperation]
+	id := state.CurrentOperation
+	operation := state.Operations[id]
+	if operation.Phase == clusterstate.OperationFailed {
+		return nil
+	}
+	// Report failures while still holding the reconciliation context. A
+	// canceled tick or a late result must not fail the next operation.
+	defer func() {
+		if result == nil || ctx.Err() != nil || errors.Is(result, context.Canceled) || errors.Is(result, errReleasePending) {
+			return
+		}
+		_, _ = store.Update(ctx, func(s *clusterstate.State) error {
+			return recordFailure(s, id, result)
+		})
+	}()
 	target := state.Revisions[operation.TargetRevision]
 	runnable, err := clusterstate.RunnableNodeActions(state)
 	if err != nil {
@@ -698,7 +733,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 		return nil
 	}
 	if !operation.TopologyActivated {
-		coordinators, err := d.activateTopology(ctx, target)
+		coordinators, err := d.activateTopology(ctx, state.Revisions[operation.FromRevision], target)
 		if err != nil {
 			return err
 		}
@@ -722,8 +757,48 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 	if operation.Phase != clusterstate.OperationRemoving &&
 		operation.Phase != clusterstate.OperationRebalancing &&
 		operation.Phase != clusterstate.OperationVerifying {
+		var progress bundle.Progress
+		if clusterstate.IsReleaseOperation(state, operation) {
+			progress = platformProgress{ctx: ctx, store: store, id: operation.ID}
+			if operation.Phase != clusterstate.OperationPlatform {
+				state, err = store.Update(ctx, func(s *clusterstate.State) error {
+					return clusterstate.StartPlatform(s, operation.ID, time.Now())
+				})
+				if err != nil {
+					return err
+				}
+			}
+			// Old APIs have no way to approve the write pause. Upgrade only
+			// the API first, while the filesystem registry stays writable.
+			if version.Version == target.Platform.Version && state.RegistryApprovalRequired(operation) {
+				if err := verifyReleaseReports(state, target, installer.K3sVersion, time.Now()); err != nil {
+					return waitForRelease(ctx, store, state.Operations[id], err)
+				}
+				if err := registrymigration.StartApprovalAPI(ctx, store, d.Runner, id); err != nil {
+					return fmt.Errorf("start the migration approval API: %w. Use the new CLI on a controller with sudo skali cluster upgrade --recover --version %s --approve-registry-migration", err, target.Platform.Version)
+				}
+			}
+			if err := d.runMigrations(ctx, store, state, platformMigrations()); err != nil {
+				if errors.Is(err, errLeaderStale) {
+					return nil
+				}
+				return err
+			}
+			// A migration can change the platform configuration. Converge
+			// from its committed state, never the pre-migration snapshot.
+			state, err = store.Load(ctx)
+			if err != nil {
+				return err
+			}
+			if state.CurrentOperation != id || state.Operations[id].Phase != clusterstate.OperationPlatform ||
+				state.ReconciliationPaused || state.Decommissioning {
+				return context.Canceled
+			}
+			operation = state.Operations[id]
+			target = state.Revisions[operation.TargetRevision]
+		}
 		if target.Platform.Enabled {
-			if err := d.reconcilePlatform(ctx, target); err != nil {
+			if err := d.reconcilePlatform(ctx, target, progress); err != nil {
 				if errors.Is(err, errPlatformInitializationRequired) {
 					_, updateErr := store.Update(ctx, func(state *clusterstate.State) error {
 						return clusterstate.AwaitPlatformInitialization(state, time.Now())
@@ -735,13 +810,13 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 						"running", version.Version, "target", target.Platform.Version)
 					return nil
 				}
-				_, _ = store.Update(ctx, func(state *clusterstate.State) error {
-					return clusterstate.AdvancePlatform(state, false, err.Error(), time.Now())
-				})
 				return err
 			}
 		}
 		if _, err := store.Update(ctx, func(state *clusterstate.State) error {
+			if state.CurrentOperation != id || state.Operations[id].Phase == clusterstate.OperationFailed {
+				return context.Canceled
+			}
 			return clusterstate.AdvancePlatform(state, true, "", time.Now())
 		}); err != nil {
 			return err
@@ -753,7 +828,10 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 	if err != nil {
 		return err
 	}
-	operation = state.Operations[state.CurrentOperation]
+	if state.CurrentOperation != id || state.Operations[id].Phase == clusterstate.OperationFailed {
+		return context.Canceled
+	}
+	operation = state.Operations[id]
 	if clusterstate.NeedsEtcdSnapshot(state) {
 		if err := d.snapshotEtcd(ctx, operation.ID); err != nil {
 			_, _ = store.Update(ctx, func(state *clusterstate.State) error {
@@ -803,7 +881,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 			if err := d.pruneOrphanedDatabaseInstances(ctx); err != nil {
 				return err
 			}
-			if err := d.reconcilePlatform(ctx, target); err != nil &&
+			if err := d.reconcilePlatform(ctx, target, nil); err != nil &&
 				!errors.Is(err, errPlatformInitializationRequired) {
 				if errors.Is(err, errLeaderStale) {
 					return nil
@@ -813,16 +891,24 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 		}
 		if clusterstate.IsReleaseOperation(state, operation) {
 			if err := d.verifyRelease(ctx, state, target); err != nil {
-				if time.Since(operation.UpdatedAt) < 10*time.Minute {
-					return fmt.Errorf("%w: %v", errReleasePending, err)
-				}
-				return err
+				return waitForRelease(ctx, store, operation, err)
 			}
 		}
 		if err := d.verifyTarget(ctx, from, target); err != nil {
 			return err
 		}
+		if clusterstate.IsReleaseOperation(state, operation) {
+			if err := d.runMigrations(ctx, store, state, platformMigrations()); err != nil {
+				if errors.Is(err, errLeaderStale) {
+					return nil
+				}
+				return err
+			}
+		}
 		_, err = store.Update(ctx, func(state *clusterstate.State) error {
+			if state.CurrentOperation != id || state.Operations[id].Phase != operation.Phase {
+				return context.Canceled
+			}
 			return clusterstate.CompleteOperation(state, time.Now())
 		})
 	}
@@ -1023,7 +1109,7 @@ func (d *CoordinatorDaemon) verifyTarget(ctx context.Context, from,
 }
 
 func (d *CoordinatorDaemon) activateTopology(ctx context.Context,
-	target clusterstate.Revision) (map[string]string, error) {
+	from, target clusterstate.Revision) (map[string]string, error) {
 	client, err := installer.KubeClient(ctx, d.Runner)
 	if err != nil {
 		return nil, err
@@ -1087,7 +1173,30 @@ func (d *CoordinatorDaemon) activateTopology(ctx context.Context,
 			return nil, fmt.Errorf("activate target node %s: %w", desired.Name, err)
 		}
 	}
+	// A leaver still exists in Kubernetes until drain. Reconcile the S3
+	// registry onto the surviving nodes first, including a 2 -> 1 resize.
+	if err := retireRegistryHosts(ctx, client.Clientset, from, target); err != nil {
+		return nil, err
+	}
 	return coordinators, nil
+}
+
+func retireRegistryHosts(ctx context.Context, client kubernetes.Interface, from, target clusterstate.Revision) error {
+	if !from.Platform.Enabled || from.Platform.RegistryBackend != layout.RegistryS3 ||
+		!target.Platform.Enabled || target.Platform.RegistryBackend != layout.RegistryS3 {
+		return nil
+	}
+	for id, node := range from.Nodes {
+		if _, retained := target.Nodes[id]; retained || !slices.Contains(node.Capabilities, layout.CapabilityRegistry) {
+			continue
+		}
+		patch := []byte(`{"metadata":{"labels":{"` + layout.CapabilityLabel(layout.CapabilityRegistry) + `":null}}}`)
+		_, err := client.CoreV1().Nodes().Patch(ctx, node.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("retire registry placement on %s: %w", node.Name, err)
+		}
+	}
+	return nil
 }
 
 func (d *CoordinatorDaemon) snapshotEtcd(ctx context.Context, operationID string) error {
@@ -1117,7 +1226,7 @@ func (d *CoordinatorDaemon) snapshotEtcd(ctx context.Context, operationID string
 // move: its embedded bundle is the one that release ships, and a stale
 // leader waits for its own restart instead. A bundle already newer than the
 // target (an operator ran a newer CLI upgrade) is never rolled back.
-func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target clusterstate.Revision) error {
+func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target clusterstate.Revision, progress bundle.Progress) error {
 	local, err := installer.LoadRecord(ctx, d.Runner)
 	if err != nil {
 		return err
@@ -1135,6 +1244,9 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 	// credentials never cross the long-lived agent API.
 	if record.Versions.Bundle == "" {
 		return errPlatformInitializationRequired
+	}
+	if (target.Platform.RegistryBackend == layout.RegistryS3) != (record.RegistryBackend == layout.RegistryS3) {
+		return errors.New("registry backend differs between cluster state and installation record, refusing to change storage")
 	}
 	profile, _, err := installer.LiveProfile(ctx, client, d.Runner, record)
 	if err != nil {
@@ -1168,12 +1280,13 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 			return err
 		}
 		profile.Production.InstallationRecord = canonical
-		if err := bundle.Converge(ctx, client, profile, nil); err != nil {
+		if err := bundle.Converge(ctx, client, profile, progress); err != nil {
 			return err
 		}
 		// The published record moved with the converge; the leader's own
 		// file follows so status on this host reports the bundle it runs.
 		if local.Versions.Bundle != "" {
+			local.RegistryBackend, local.RegistryNode, local.RegistryMigrationID = record.RegistryBackend, record.RegistryNode, record.RegistryMigrationID
 			local.Versions.Bundle = want
 			local.Versions.Installer = want
 			if err := installer.SaveRecord(ctx, d.Runner, local); err != nil {
@@ -1185,7 +1298,7 @@ func (d *CoordinatorDaemon) reconcilePlatform(ctx context.Context, target cluste
 	if bundle.StampedHash(ctx, client) == bundle.Hash(profile) {
 		return nil
 	}
-	if err := bundle.Converge(ctx, client, profile, nil); err != nil {
+	if err := bundle.Converge(ctx, client, profile, progress); err != nil {
 		return err
 	}
 	return bundle.StampHash(ctx, client, profile)

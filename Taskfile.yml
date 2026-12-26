@@ -244,6 +244,15 @@ tasks:
           RUN: '^TestLiveBucketContracts$'
           LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
 
+  test:live:substrate:registry:
+    desc: Verify registry S3 bootstrap, credential rotation and two replicas sharing a bucket
+    cmds:
+      - task: _test:live
+        vars:
+          PACKAGES: './internal/substrate'
+          RUN: '^TestLiveRegistryStorage$|^TestLiveBucketContracts$/^RegistryS3$'
+          LIVE_TIMEOUT: '{{.TIMEOUT | default "30m"}}'
+
   test:live:substrate:observation:
     desc: Run isolated SeaweedFS outage, recovery, and idle-poll coverage
     cmds:
@@ -295,6 +304,11 @@ tasks:
     desc: Run the skali cluster end-to-end suite in the Lima VM (task lima:up first)
     cmds:
       - TEST_SKALI_CLUSTER=1 go test -timeout 50m -count=1 -run 'TestClusterEndToEnd' ./cmd/skali/...
+
+  test:cluster:registry-upgrade:
+    desc: Rehearse v0.1.4 registry migration and interrupted cleanup on fresh installer VMs (pass -- pair for two nodes)
+    cmds:
+      - scripts/test-registry-upgrade.sh {{.CLI_ARGS}}
 
   # --- Test infrastructure ---
 

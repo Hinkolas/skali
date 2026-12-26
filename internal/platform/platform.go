@@ -46,6 +46,8 @@ const (
 // non-empty list into one ingress rule and render nothing for an empty
 // one: an ingress rule without peers admits everyone.
 type AccessPeers struct {
+	// Registry admits the managed registry to S3 only when enabled.
+	Registry bool
 	// Environments are the ids of the environments holding a claim on the
 	// port's service; their namespaces carry EnvironmentLabel.
 	Environments []string

@@ -37,6 +37,7 @@ struct SettingsView: View {
             .animatesResize()
         }
         .task { await session.loadSystem() }
+        .task(id: session.system.updates?.summary.state == .updating) { await session.pollUpdates() }
         .refreshable { await session.loadSystem() }
     }
 
@@ -156,6 +157,9 @@ private struct UpdateSettingsSection: View {
                 } label: {
                     Label {
                         Text("Software Update")
+                        if let updates = session.system.updates, updates.summary.state == .updating {
+                            Text(session.updatesDisconnected ? "Reconnecting…" : updates.progressTitle)
+                        }
                     } icon: {
                         SettingsIcon(systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -175,7 +179,7 @@ private struct UpdateSettingsSection: View {
                 .pickerStyle(.menu)
             }
         } footer: {
-            Text("skalid checks the release feed once a day. Beta includes alpha, beta and release candidates.")
+            Text("Skali checks daily. Updates that pause registry writes wait for your approval. Beta includes alpha, beta and release candidates.")
         }
         .disabled(saving)
         .alert("Could Not Save", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
@@ -190,7 +194,7 @@ private struct UpdateSettingsSection: View {
         let updates = session.system.updates
         switch updates?.summary.state {
         case .updating:
-            Text("Updating · \(updates?.summary.progress.percent ?? 0)%")
+            Text("\(updates?.summary.progress.percent ?? 0)%")
                 .monospacedDigit()
                 .foregroundStyle(.tint)
         case .available:

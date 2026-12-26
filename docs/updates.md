@@ -25,8 +25,9 @@ readable. `--storage-driver`, `cluster storage-migrate`, `--vm`, and node
 configuration `vm` blocks are no longer accepted. There is no automatic
 migration of Longhorn volumes or managed macOS cluster VMs. These removed
 configurations must not upgrade to this release; use the previous release
-to export data and retire them explicitly. Linux local-storage upgrades
-keep their existing claims and registry placement.
+to export data and retire them explicitly. Application volumes keep their
+existing local claims. See
+[registry migration](#registry-migration-during-updates) for registry data.
 
 ## Normal operation
 
@@ -48,6 +49,11 @@ not bypass administrator authorization, reauthentication, cluster health,
 deployment, or backup checks. Run with the same user's authenticated CLI
 configuration; using `sudo` may select root's separate configuration.
 
+**If the registry still uses a local volume**, review the
+[registry migration requirements](#registry-migration-during-updates)
+before accepting an update. Registry writes pause while Skali moves images
+to S3. Automated scripts must explicitly approve this migration.
+
 Before the confirmation the CLI also lists any bucket still published on the
 installation-wide S3 endpoint that older releases offered. Those buckets
 become reachable only from their own environment once the update lands; declare `route` on
@@ -58,9 +64,18 @@ not cancel an accepted operation. Repeating the command attaches to a running
 update or offers to retry a failed one. A different target is refused while
 an operation is running or waiting for retry.
 
-The Studio shows **Preparing**, **Updating nodes**, **Updating platform**, and
-**Verifying**. **Update details** contains node identities, host agent and
-coordinator versions, Kubernetes versions, heartbeats, and step errors.
+Studio and the Apple app show the current node, the next node between
+steps, and what the coordinator is doing during rollout and verification.
+If the API restarts, both keep the last known progress visible and reconnect.
+**Update details** shows node identities, host agent and coordinator versions,
+Kubernetes versions, heartbeats, and step errors.
+
+The percentage counts completed milestones. Each node counts once, followed
+by one milestone for the platform and one for final verification. On a
+single-node cluster the node upgrade takes progress to 33%, the platform
+rollout to 66%, and successful verification and cleanup to 100%. A long
+migration can change the activity several times at the same percentage.
+If a step fails, the tracker shows where it stopped until you retry.
 
 The displayed **Skali version** remains the last converged release until fresh
 host and coordinator reports, Kubernetes readiness and versions, and the
@@ -77,9 +92,10 @@ The highest known installed release is the proposed finish target. A host
 behind an otherwise converged cluster also offers same-release repair.
 
 Newly detected divergence needs an explicit **Finish update**, even with
-automatic updates enabled. Automatic updates still install newly available
-releases on the selected channel. Once accepted, either kind of update
-continues through service restarts without another confirmation.
+automatic updates enabled. Daily checks still report releases that need
+migration approval. Skali installs other eligible releases automatically
+on the selected channel. An approval covers one update and survives
+service restarts and retries.
 
 A failed operation keeps completed work. Correct the error in **Update
 details**, then choose **Retry**, or run `skali cluster upgrade` again. Restore
@@ -88,6 +104,94 @@ silently downgraded. Unknown or development versions require investigation;
 they are not treated as current. Cancelled and removed enrollment records may
 remain in history, including reused hostnames; updates use immutable node IDs
 and exclude those retired records. Deleting enrollment history is unnecessary.
+
+## Release migrations
+
+A release can include migrations that run after the node upgrades. The
+target coordinator selects required migrations in release order, including
+those introduced in skipped releases. It waits for fresh target-version
+reports from all agents and coordinators before running them. An older
+client can submit the upgrade without supplying a migration plan.
+
+The coordinator saves the plan in `release-work.json` alongside the update
+journal in the cluster state ConfigMap. It runs all prerequisite checks
+first, then prepares, runs and verifies each migration before applying the
+platform bundle. Cleanup runs only after the updated platform and cluster
+pass verification. An unfinished plan blocks completion.
+
+A replacement coordinator resumes at the first unconfirmed step. A failed
+step requires **Retry**. A handler can run again if the coordinator lost
+leadership after changing data but before saving its checkpoint. Handlers
+must tolerate that replay and protect their own data writes. Completed
+migration IDs persist across releases and same-version repairs.
+
+### Registry migration during updates
+
+Starting with the v0.1.5 release line, a coordinated update moves a managed
+filesystem registry to the cluster's internal S3 bucket. This includes
+single-server clusters and same-version repairs. Clusters already using S3
+skip the copy and the approval step. A single storage host still has one
+copy of the data.
+
+Before updating, check the [storage and capacity requirements](storage.md#migrate-a-filesystem-registry).
+Apply any missing `object-storage` placement **before** starting the update.
+
+In Studio or the Apple app, open **Software Update**, choose **Review update**
+and approve the migration during a maintenance window. The interactive CLI
+shows the same impact before confirmation. For an unattended update, pin
+your chosen release and explicitly approve the write pause and automatic
+source deletion after the 24-hour retention period.
+
+```sh
+skali cluster upgrade --version v0.1.5 --yes --approve-registry-migration --wait
+```
+
+`--yes` alone cannot approve a migration. Skali checks approval again when
+it records the operation. An ordinary retry keeps that operation's approval.
+
+**Upgrading from v0.1.4.** Disable automatic updates on the old release
+to control the maintenance window. It can start host upgrades without
+showing the warning. Once all hosts report the new release, the coordinator
+starts the new API with the existing filesystem registry still writable.
+The update stops for approval. Refresh Studio or reconnect with the updated
+Apple app and review the same update. You can also approve it from the CLI.
+
+For unattended updates, install the new CLI first and use the exact
+`--version` and both approval flags shown above. Keep the terminal open
+until approval is recorded. The launcher waits for the new API even if you
+omit `--wait` because v0.1.4 cannot record consent. It submits the upgrade
+once and approves only the operation that requested the write pause.
+If disconnected, check Software Update and approve the pending request.
+Use [controller recovery](#explicit-controller-recovery) if the API cannot
+start. Check that deployments and backups are idle before using recovery.
+
+If an older release already started an update with no storage hosts,
+stage the addition of `object-storage` on a controller with the new CLI.
+Keep every existing capability on each selected node. For example, on
+a single server named `seed` with the other four capabilities, run
+
+```sh
+sudo skali cluster node capabilities seed application database edge registry object-storage
+```
+
+Then approve and retry the software update. It incorporates only additions
+of `object-storage` to the existing hosts and rejects unrelated edits.
+The coordinator reapplies the affected hosts' labels before creating the
+store. Do not start a separate topology apply during the update.
+
+The coordinator starts the target `skalid` image to provision the private
+bucket, pauses registry writes and verifies the copy and pull routes.
+Progress shows verified objects and bytes. A retry rechecks copied objects,
+so its count can restart. Once the coordinator commits S3, a retry can only
+finish the S3 rollout. The displayed release changes after final verification.
+
+If the update stops, fix the reported problem and choose **Retry** or repeat
+`skali cluster upgrade`. Leave the original volume and temporary resources
+in place. The standalone migration and abort commands cannot take over an
+active update. Skali removes the temporary registry after verification and
+schedules [automatic deletion of the original volume](storage.md#retire-the-original-volume)
+for 24 hours after the update succeeds. Software Update shows cleanup
+separately. A blocked cleanup leaves the completed update in place.
 
 ## Explicit controller recovery
 

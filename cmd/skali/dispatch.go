@@ -20,6 +20,7 @@ import (
 	"github.com/Hinkolas/skali/internal/client"
 	"github.com/Hinkolas/skali/internal/cliprompt"
 	"github.com/Hinkolas/skali/internal/clirender"
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/filelock"
 	"github.com/Hinkolas/skali/internal/installer"
 	versionpkg "github.com/Hinkolas/skali/internal/version"
@@ -345,6 +346,9 @@ func (d *dispatcher) run() (bool, int) {
 			return d.failure(err)
 		}
 		installed = want
+	}
+	if inv.path == "cluster upgrade" && !inv.completion && versionpkg.Older(record, clusterstate.RegistryReleaseVersion) && !versionpkg.Older(d.homeVersion, clusterstate.RegistryReleaseVersion) {
+		return d.runLegacyUpgrade(ctx, target.Name, fetch)
 	}
 	handled, code := d.runLoop(ctx, target.Name, fetch.version, fetch.path)
 	if fetch.fetched {

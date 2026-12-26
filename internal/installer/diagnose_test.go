@@ -9,6 +9,9 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,12 +24,15 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Hinkolas/skali/internal/bundle"
 	"github.com/Hinkolas/skali/internal/installer/host"
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/platform"
+	"github.com/Hinkolas/skali/internal/substrate/seaweed"
 )
 
 func cnpgCluster(instances, ready int64, phase string) *unstructured.Unstructured {
@@ -419,4 +425,175 @@ func TestDiagnoseWarnsOnUnusedPrivateNetwork(t *testing.T) {
 	require.Equal(t, SeverityWarn, addresses.Severity)
 	require.Contains(t, addresses.Detail, "the private network 10.0.1.2 (enp7s0) carries no cluster traffic")
 	require.Zero(t, diagnosis.Fails(), "an unused private network is advice, not a failure")
+}
+
+func TestDiagnoseRegistryWaitingForStorage(t *testing.T) {
+	t.Parallel()
+	fake := diagnoseHost(t)
+	record, err := LoadRecord(t.Context(), fake)
+	require.NoError(t, err)
+	record.RegistryBackend = layout.RegistryS3
+	require.NoError(t, SaveRecord(t.Context(), fake, record))
+	client := diagnoseClient(
+		[]runtime.Object{liveProfileNode(), healthyDeployment("skalid")},
+		cnpgCluster(1, 1, "Cluster in healthy state"),
+	)
+	proxy := httptest.NewServer(http.NotFoundHandler())
+	defer proxy.Close()
+	client.Config = &rest.Config{Host: proxy.URL}
+	diagnosis, err := Diagnose(t.Context(), fake, DiagnoseOptions{Client: client})
+	require.NoError(t, err)
+	check := findCheck(t, diagnosis, "registry storage")
+	require.Equal(t, SeverityFail, check.Severity)
+	require.Contains(t, check.Detail, "waiting for skalid")
+	require.Equal(t, SeverityWarn, findCheck(t, diagnosis, "registry pool").Severity)
+	require.Equal(t, SeverityWarn, findCheck(t, diagnosis, "registry metadata").Severity)
+	require.Equal(t, "healthy", findCheck(t, diagnosis, "skalid").Detail)
+}
+
+func TestDiagnoseRegistryHosts(t *testing.T) {
+	t.Parallel()
+	pod := func(name, node string, ready corev1.ConditionStatus) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: bundle.Namespace, Labels: map[string]string{"app.kubernetes.io/name": "skali-registry"}},
+			Spec:       corev1.PodSpec{NodeName: node},
+			Status:     corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}},
+		}
+	}
+	dep := healthyDeployment("skali-registry")
+	*dep.Spec.Replicas = 2
+	dep.Spec.Template.Spec.Volumes = []corev1.Volume{{VolumeSource: corev1.VolumeSource{
+		ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "skali-registry-readonly-filesystem"}},
+	}}}
+	draining := pod("old", "c", corev1.ConditionTrue)
+	now := metav1.Now()
+	draining.DeletionTimestamp = &now
+	preview := pod("preview", "d", corev1.ConditionTrue)
+	preview.Labels["app.kubernetes.io/name"] = bundle.RegistryPreview
+	client := diagnoseClient([]runtime.Object{draining, preview, pod("starting", "e", corev1.ConditionFalse),
+		pod("first", "b", corev1.ConditionTrue), pod("second", "a", corev1.ConditionTrue)})
+	var diagnosis Diagnosis
+	diagnoseRegistry(t.Context(), client, &diagnosis, func(string) {}, dep, &Record{}, false)
+	check := findCheck(t, &diagnosis, "registry storage")
+	require.Equal(t, "filesystem", check.Detail)
+	require.Equal(t, []string{"migration in progress, writes paused", "2/2 replicas ready on a, b"}, check.Sub)
+	require.Len(t, diagnosis.Checks, 1)
+
+	// Before committing the new record, the serving Deployment has
+	// already switched to the read-only S3 configuration.
+	proxy := httptest.NewServer(http.NotFoundHandler())
+	defer proxy.Close()
+	client.Config = &rest.Config{Host: proxy.URL}
+	dep.Spec.Template.Spec.Volumes[0].ConfigMap.Name = "skali-registry-readonly-s3"
+	diagnosis = Diagnosis{}
+	diagnoseRegistry(t.Context(), client, &diagnosis, func(string) {}, dep, &Record{}, false)
+	check = findCheck(t, &diagnosis, "registry storage")
+	require.Contains(t, check.Detail, "internal S3")
+	require.Equal(t, SeverityFail, check.Severity, "missing registry credentials")
+	require.Contains(t, check.Sub, "migration in progress, writes paused")
+}
+
+func TestDiagnoseRegistryPool(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, replication, volumes, servers string
+		want                                Severity
+		lines                               []string
+	}{
+		{"healthy", "001", `"n1":[{"Id":1,"Collection":"skali-registry","Size":4096,"DeletedByteCount":1024,"ReplicaPlacement":{"node":1}},{"Id":2,"Collection":"other","Size":10000,"ReplicaPlacement":{"node":1}}],
+		 "n2":[{"Id":1,"Collection":"skali-registry","Size":4096,"DeletedByteCount":1024,"ReplicaPlacement":{"node":1}},{"Id":2,"Collection":"other","Size":10000,"ReplicaPlacement":{"node":1}}]`,
+			`{"Max":10,"Volumes":2},{"Max":4,"Volumes":2}`, SeverityOK,
+			[]string{"3.0KiB live, 4.0KiB before vacuum", "0/2 volumes under-replicated", "10/14 slots free, room for 2 new volumes at 128 MB each"}},
+		{"lost server", "001", `"n1":[{"Id":1,"Collection":"skali-registry","Size":4096,"ReplicaPlacement":{"node":1}}]`,
+			`{"Max":10,"Volumes":1}`, SeverityWarn, []string{"1/2 volume copies", "1/1 volumes under-replicated", "room for 0 new volumes"}},
+		{"pending change", "001", `"n1":[{"Id":1,"Collection":"skali-registry"}]`,
+			`{"Max":10,"Volumes":1},{"Max":10}`, SeverityWarn, []string{"1 pending placement change"}},
+		{"single", "000", `"n1":[]`, `{"Max":10}`, SeverityWarn, []string{"no volumes reported", "single copy"}},
+		{"unavailable", "001", "", "", SeverityWarn, []string{"bucket usage and volume replication unknown", "shared pool capacity unknown"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected method %s", r.Method)
+				}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/vol/status") && tc.volumes != "":
+					_, _ = w.Write([]byte(`{"Volumes":{"DataCenters":{"dc":{"rack":{` + tc.volumes + `}}}}}`))
+				case strings.HasSuffix(r.URL.Path, "/dir/status") && tc.servers != "":
+					_, _ = w.Write([]byte(`{"Topology":{"DataCenters":[{"Racks":[{"DataNodes":[` + tc.servers + `]}]}]}}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer proxy.Close()
+			objects := seaweed.RenderProduction(seaweed.StoreSpec{Namespace: platform.Namespace, Masters: 1, Managed: true, Replication: tc.replication, VolumeSizeLimitMB: 128})
+			for _, obj := range objects {
+				if masters, ok := obj.(*appsv1.StatefulSet); ok {
+					masters.Status.ReadyReplicas = 1
+				}
+			}
+			client := diagnoseClient(objects)
+			client.Config = &rest.Config{Host: proxy.URL}
+			check := registryPool(t.Context(), client, seaweed.NewClient(client, platform.Namespace))
+			require.Equal(t, tc.want, check.Severity, check)
+			for _, line := range tc.lines {
+				require.Contains(t, check.Detail+" "+strings.Join(check.Sub, " "), line)
+			}
+		})
+	}
+}
+
+func TestDiagnoseRegistryMetadata(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, mode       string
+		instances, ready int64
+		filerStatus      int
+		want             Severity
+	}{
+		{"single", "single instance", 1, 1, 200, SeverityWarn},
+		{"healthy", "asynchronous", 2, 2, 200, SeverityOK},
+		{"quorum", "synchronous", 3, 3, 200, SeverityOK},
+		{"degraded pool", "asynchronous", 2, 1, 200, SeverityWarn},
+		{"missing filer", "asynchronous", 2, 2, 200, SeverityWarn},
+		{"filer unavailable", "asynchronous", 2, 2, 503, SeverityWarn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Query().Get("limit") != "1" {
+					t.Errorf("unexpected filer request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(tc.filerStatus)
+			}))
+			defer proxy.Close()
+			secret := seaweed.RenderFilerStoreSecret(platform.Namespace, "pg17-shared-2-rw."+platform.Namespace+".svc.cluster.local", 5432, "user", "sensitive", "metadata")
+			secret.Data = map[string][]byte{}
+			for key, v := range secret.StringData {
+				secret.Data[key] = []byte(v)
+			}
+			pool := cnpgCluster(tc.instances, tc.ready, "Cluster in healthy state")
+			if tc.mode == "synchronous" {
+				require.NoError(t, unstructured.SetNestedField(pool.Object, int64(1), "spec", "postgresql", "synchronous", "number"))
+			}
+			require.NoError(t, unstructured.SetNestedStringSlice(pool.Object, []string{"pg-1"}, "status", "instanceNames"))
+			require.NoError(t, unstructured.SetNestedField(pool.Object, "pg-1", "status", "currentPrimary"))
+			pool.SetNamespace(platform.Namespace)
+			pool.SetName("pg17-shared-2")
+			filers := healthyDeployment(seaweed.FilerService)
+			filers.Namespace = platform.Namespace
+			*filers.Spec.Replicas = 2
+			filers.Status.ReadyReplicas = 2
+			if tc.name == "missing filer" {
+				filers.Status.ReadyReplicas = 1
+			}
+			client := diagnoseClient([]runtime.Object{secret, filers}, pool)
+			client.Config = &rest.Config{Host: proxy.URL}
+			check := registryMetadata(t.Context(), client, seaweed.NewClient(client, platform.Namespace))
+			require.Equal(t, tc.want, check.Severity, check)
+			require.Contains(t, check.Sub[0], "PostgreSQL pg17-shared-2")
+			require.Contains(t, check.Sub[0], ", "+tc.mode+",")
+			require.Contains(t, check.Sub[1], "pg-1 (primary)")
+			require.NotContains(t, strings.Join(check.Sub, " "), "sensitive")
+		})
+	}
 }

@@ -5,7 +5,7 @@
 	import Pill from '#lib/components/ui/Pill.svelte';
 	import KeyValueRow from '#lib/components/ui/KeyValueRow.svelte';
 	import {
-		OPERATION_PHASE_LABEL,
+		updateTracker,
 		type UpdateStatus,
 		type UpdateStepPhase,
 		updateSummary
@@ -68,7 +68,7 @@
 		<div class="text-text-primary text-xl font-semibold">Update details</div>
 		<div class="font-mono text-text-faint mt-1 truncate text-xs">
 			{#if operation && showSteps}
-				{OPERATION_PHASE_LABEL[operation.phase] ?? operation.phase}
+				{operation.phase === 'failed' ? 'Stopped · ' : ''}{updateTracker(status).phase}
 				{#if operation.target_version}· to {operation.target_version}{/if}
 			{:else}
 				cluster release {summary.converged_version ?? 'not verified'}
@@ -101,6 +101,9 @@
 		</div>
 	{/if}
 
+	{#if summary.state === 'updating'}
+		<p class="text-text-secondary mb-4 text-md" role="status">{updateTracker(status).activity}</p>
+	{/if}
 	<h3 class="text-text-ghost mb-1 text-xs font-semibold tracking-wider uppercase">Platform</h3>
 	<KeyValueRow k="skalid and Studio" v={status.installed.version} labelWidth="w-36" />
 	<KeyValueRow

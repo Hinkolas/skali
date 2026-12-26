@@ -125,6 +125,9 @@ func UninstallBundle(ctx context.Context, runner host.Runner, client *kube.Clien
 
 	progress.Start("Update " + RecordPath)
 	record.Versions.Bundle = ""
+	record.RegistryBackend = ""
+	record.RegistryMigrationID = ""
+	record.RegistryNode = ""
 	if err := SaveRecord(ctx, runner, record); err != nil {
 		return err
 	}
@@ -571,6 +574,9 @@ func QuiesceReconciledCluster(ctx context.Context, runner host.Runner,
 	client *kube.Client) error {
 	store := &clusterstate.Store{Client: client.Clientset}
 	if _, err := store.Update(ctx, func(state *clusterstate.State) error {
+		if err := state.CheckRegistryIdle(); err != nil {
+			return err
+		}
 		state.Decommissioning = true
 		return nil
 	}); err != nil {

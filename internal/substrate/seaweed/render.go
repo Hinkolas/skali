@@ -807,6 +807,12 @@ func RenderS3AccessPolicy(namespace string, peers platform.AccessPeers) *network
 		},
 		Ports: ports,
 	}}
+	if peers.Registry {
+		rules[0].From = append(rules[0].From, networkingv1.NetworkPolicyPeer{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": bundle.Namespace}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "skali-registry"}},
+		})
+	}
 	if from := environmentPeers(peers); len(from) > 0 {
 		rules = append(rules, networkingv1.NetworkPolicyIngressRule{From: from, Ports: ports})
 	}

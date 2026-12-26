@@ -63,13 +63,119 @@ cluster. Cluster restart has a separate opt-in described below.
 | `task test:live:observe` | Kubernetes list/watch propagation, stale state, and recovery. |
 | `task test:live:reconcile` | Environment deployment, healing, isolation, ownership, and rollout behavior, including prompt rollout handoffs while other environments keep the workers busy. |
 | `task test:live:backup` | Backup and restore Jobs: a cancel interrupts a real Job wait and removes the Job and its target Secret; a real dump and restore preserves forced RLS, tenant data, sequences and large objects, and a truncated archive rolls back; a bucket restored on the pinned SeaweedFS lists exactly its snapshot's keys. |
-| `task test:live:substrate` | All substrate scenarios, including all six bucket contracts. |
+| `task test:live:substrate` | All substrate scenarios, including all seven bucket contracts. |
 | `task test:live:substrate:database` | User claims, system claims, pgvector, database credential rotation, the release of a dropped database, and connection exhaustion. |
 | `task test:live:substrate:bootstrap` | Cold object-store bootstrap and cold bucket provisioning. |
-| `task test:live:substrate:buckets` | Permissions, CORS/uploads, quota, restore fence, rotation, and destructive removal on one store. |
+| `task test:live:substrate:buckets` | Permissions, CORS/uploads, quota, registry storage, restore fence, rotation, and destructive removal on one store. |
+| `task test:live:substrate:registry` | Cold registry bootstrap, credential recovery and rotation, plus multi-platform pushes, cold pulls, interrupted uploads and pod replacement across two Distribution pods. |
 | `task test:live:substrate:observation` | SeaweedFS usage, outage/staleness, and recovery on its own store; idle bucket environments whose identical storage polls queue no environment pass and no substrate work. |
 | `task test:live:substrate:network` | Platform claim-holder access, denied bystanders, host NodePorts, and revocation. |
 | `task test:live:substrate:legacy` | Removal of legacy public S3 edge resources; lazily installs cert-manager. |
+
+The cold registry scenario starts the real controller without application
+buckets and applies the production registry manifests. It verifies a push,
+a controller restart, overlapping credentials during a rollout, revocation
+of the previous key, Secret recovery and a fresh pull. Stopping SeaweedFS
+and revoking the registry identity must each take the pod out of service.
+The same container must recover. A missing bucket must stay missing.
+
+The default fixture runs one replica. With two registry-labeled nodes the
+same test also verifies distinct placement, a rolling credential update,
+eviction protection, resuming uploads and downloads on the survivor, and
+scale-down.
+To run this on a separate disposable cluster with the project Postgres,
+use a fresh cluster name and a private kubeconfig.
+
+```sh
+task db
+cluster="skali-registry-test-$$"
+k3d cluster create "$cluster" --image rancher/k3s:v1.36.5-k3s1 --agents 1 \
+  --no-lb --kubeconfig-update-default=false --kubeconfig-switch-context=false \
+  --k3s-node-label 'skali.dev/capability-registry=true@all' --wait
+config=$(mktemp)
+k3d kubeconfig get "$cluster" > "$config"
+TEST_KUBECONFIG="$config" \
+  TEST_DATABASE_URL="postgres://dev:dev@127.0.0.1:${SKALI_DEV_DB_PORT:-55432}/skali?sslmode=disable" \
+  go test -count=1 -timeout 15m -v -run '^TestLiveRegistryStorage$' ./internal/substrate
+k3d cluster delete "$cluster"
+rm "$config"
+```
+
+For a managed installation, upgrade and removal of a registry-only node
+and then a combined database and registry node on the disposable Lima VMs,
+run `task test:cluster`. The test initializes a single server without a
+storage flag, checks that the S3 registry has no local PVC, writes a blob
+and checks that diagnosis reports two ready registry hosts, the single
+storage copy, bucket usage, volume capacity and metadata health.
+
+Set `SKALI_TEST_REGISTRY_STORAGE=migrate` to build the installer from the
+local `v0.1.4` Git tag in a temporary directory, start on the filesystem,
+migrate a cached image and verify its original digest, retained PVC
+identity and rollback boundary. It requests early retirement, waits for
+the source directory to disappear and pulls the migrated content again.
+The test uses a temporary TLS certificate
+and a private mount namespace for test DNS.
+
+### Coordinated registry upgrade rehearsal
+
+Run the following on the dedicated Ubuntu Lima hosts with no existing
+Skali installation. The two commands exercise separate fresh clusters.
+Wait for the first run to uninstall before starting the second.
+
+```sh
+task lima:up
+task test:cluster:registry-upgrade
+task test:cluster:registry-upgrade -- pair
+```
+
+The test builds the old CLI and host services from the local `v0.1.4`
+Git tag and uses its published control-plane image. It stamps the checkout
+as `v0.1.5-rc.1` for the test only. The guests import the images into k3s
+and serve candidate binaries, release metadata and checksums on loopback.
+This exercises the actual upgrade and CLI handoff without publishing a
+release. Both versions use the same k3s pin. The second scenario adds an
+agent with registry and object-storage capabilities. The test checks the
+ready registry replica count and asks the SeaweedFS master for the storage
+hosts of each writable registry volume.
+
+The fixture pushes a tagged OCI image with eight 8 MiB layers. It kills the
+coordinator after the first verified object and again after commit. After
+the update succeeds, it checks the original claim UID, the 24-hour deadline
+and every image digest. It disconnects the S3 service, advances only the
+disposable journal's retention deadline and verifies that cleanup is
+blocked. After reconnecting S3 it checks that a pod with a read-only
+mount still prevents deletion. It removes the pod, advances the retry
+deadline and restarts the coordinator during reclamation. The final checks
+require the old claim, volume and directory to be gone, the source agent's
+confirmation and a cold containerd pull of the original digest through the
+node's registry configuration.
+
+Successful runs uninstall the test cluster. Failures leave the VMs for
+diagnosis. Inspect the guest's `/tmp/rehearsal` directory and the systemd
+journals for `skali-rehearsal-watch`, `skali-coordinator` and
+`skali-node-agent`. The rehearsal directory includes temporary credentials.
+Do not publish it. Use `task lima:down` only when both installer VMs can
+be discarded.
+
+To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
+`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.1
+CLI builds respectively. Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.
+This uses a temporary configuration, release cache and simulated API to
+check version dispatch, a single submission and operation-specific approval.
+
+The two-pod scenario uses the image pins from the bundle and substrate.
+It gives both pods the same upload secret and bucket-scoped credentials.
+The host addresses each pod through its own port-forward and rejects download
+redirects. The test verifies both platforms of an image with a shared 34 MiB
+layer, exercises concurrent writes and tag changes, and removes one pod with
+two uploads outstanding. Its peer must finish an acknowledged chunk and
+accept a fresh retry of the interrupted request.
+
+Run `task test:live:substrate:registry -- -v` to see transfer timings for
+S3 and a separate ephemeral filesystem registry. These include client and
+port-forward overhead. The test mints tokens with Skali's signer and bypasses
+ingress and the token endpoint. The single-node fixture exercises pod loss
+only. Storage-node failover needs a multi-node cluster.
 
 The database suite keeps six independently selectable fresh-fixture tests:
 

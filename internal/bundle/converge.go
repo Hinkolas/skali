@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/platform"
+	"github.com/Hinkolas/skali/internal/registrys3"
 )
 
 // Progress narrates converge stages: Start begins a stage, Done concludes
@@ -57,6 +61,11 @@ func Converge(ctx context.Context, client *kube.Client, profile Profile, progres
 	applier := &Applier{Client: client, WaitTimeout: 10 * time.Minute}
 	production := profile.Production
 
+	if production != nil {
+		if err := applier.checkRegistryBackend(ctx, production.RegistryBackend, production.RegistryMigrationID); err != nil {
+			return err
+		}
+	}
 	progress.Start("Apply blessed operators")
 	if err := applier.ApplyObjects(ctx, objects.Namespace); err != nil {
 		return err
@@ -141,12 +150,20 @@ func Converge(ctx context.Context, client *kube.Client, profile Profile, progres
 	// production, Certificates), so both ride the same CRD-establishment
 	// retry as the edge stage: on a fresh cluster the traefik-crd chart may
 	// not have registered IngressRoute yet, locally included.
-	progress.Start("Apply managed registry")
-	if err := applier.ApplyObjectsRetry(ctx, objects.Registry, 2*time.Minute); err != nil {
+	s3 := production != nil
+	prerequisites, serving := registryStages(objects.Registry, s3)
+	if s3 {
+		progress.Start("Apply registry prerequisites")
+	} else {
+		progress.Start("Apply managed registry")
+	}
+	if err := applier.ApplyObjectsRetry(ctx, prerequisites, 2*time.Minute); err != nil {
 		return err
 	}
-	if err := applier.WaitDeploymentReady(ctx, Namespace, "skali-registry"); err != nil {
-		return err
+	if !s3 {
+		if err := applier.WaitDeploymentReady(ctx, Namespace, "skali-registry"); err != nil {
+			return err
+		}
 	}
 	progress.Done(profile.RegistryHost)
 
@@ -163,7 +180,21 @@ func Converge(ctx context.Context, client *kube.Client, profile Profile, progres
 		return err
 	}
 	progress.Done(profile.SkalidImage)
-
+	if s3 {
+		progress.Start("Wait for registry bucket and credentials")
+		if err := applier.WaitRegistryStorage(ctx); err != nil {
+			return err
+		}
+		progress.Done("internal S3")
+		progress.Start("Apply managed registry")
+		if err := applier.ApplyObjects(ctx, serving); err != nil {
+			return err
+		}
+		if err := applier.WaitDeploymentReady(ctx, Namespace, "skali-registry"); err != nil {
+			return err
+		}
+		progress.Done(profile.RegistryHost)
+	}
 	return nil
 }
 
@@ -226,4 +257,96 @@ func StampHash(ctx context.Context, client *kube.Client, profile Profile) error 
 	}
 	applier := &Applier{Client: client}
 	return applier.ApplyObjects(ctx, stamped)
+}
+
+// Render still supports legacy migration sources. Normal managed reconciliation
+// requires S3, including when a previous init stopped before publishing a record.
+func (a *Applier) checkRegistryBackend(ctx context.Context, backend, migrationID string) error {
+	if err := layout.RequireRegistryS3(backend); err != nil {
+		return err
+	}
+	core := a.Client.Clientset.CoreV1()
+	claim, claimErr := core.PersistentVolumeClaims(Namespace).Get(ctx, "skali-registry-data", metav1.GetOptions{})
+	if apierrors.IsNotFound(claimErr) {
+		claim = nil
+	} else if claimErr != nil {
+		return claimErr
+	}
+	// Only the coordinator's committed revision can authorize the retained
+	// PVC. Check even after retirement: losing the root ID would otherwise
+	// silently redirect S3 reads to an empty default directory.
+	state, err := (&clusterstate.Store{Client: a.Client.Clientset}).Load(ctx)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if state != nil {
+		if err := state.CheckRegistryIdle(); err != nil {
+			return err
+		}
+		m := state.RegistryMigration
+		switch m.Phase {
+		case clusterstate.RegistryComplete, clusterstate.RegistryRetired:
+			if state.Platform.RegistryBackend != layout.RegistryS3 || migrationID != m.ID || (claim != nil && string(claim.UID) != m.ClaimUID) {
+				return errors.New("registry migration does not match the installation or retained volume")
+			}
+			return nil
+		case clusterstate.RegistryAborted:
+			return errors.New("registry migration was aborted, migrate the filesystem registry before reconciling S3")
+		}
+	}
+	if migrationID != "" {
+		return errors.New("missing committed registry migration")
+	}
+	if claim != nil {
+		return errors.New("registry data volume already exists, migrate its images before initializing S3")
+	}
+	return nil
+}
+
+// The token Secret, middleware and Service must exist before skalid. Only
+// the S3 deployment depends on the bucket that skalid provisions.
+func registryStages(objects []unstructured.Unstructured, s3 bool) (before, after []unstructured.Unstructured) {
+	if !s3 {
+		return objects, nil
+	}
+	for _, obj := range objects {
+		if obj.GetKind() == "Deployment" {
+			after = append(after, obj)
+		} else {
+			before = append(before, obj)
+		}
+	}
+	return before, after
+}
+
+// WaitRegistryStorage checks the live S3 gateway even when an old Secret
+// survived an outage. A cold installation may still be starting Postgres.
+func (a *Applier) WaitRegistryStorage(ctx context.Context) error {
+	var last error
+	err := a.wait(ctx, "authenticated registry S3 access", func(ctx context.Context) (bool, error) {
+		last = CheckRegistryStorage(ctx, a.Client)
+		return last == nil, nil
+	})
+	if err != nil && last != nil {
+		return fmt.Errorf("%w: %v (check skalid logs and object storage health)", err, last)
+	}
+	return err
+}
+
+// CheckRegistryStorage is also used by cluster diagnose to distinguish an
+// unavailable object store from a ready registry process.
+func CheckRegistryStorage(ctx context.Context, client *kube.Client) error {
+	secret, err := client.Clientset.CoreV1().Secrets(Namespace).Get(ctx, registrys3.Secret, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return errors.New("waiting for skalid to provision the registry bucket")
+	}
+	if err != nil {
+		return err
+	}
+	if len(secret.Data[registrys3.HTTPSecret]) == 0 {
+		return errors.New("registry upload secret is missing")
+	}
+	// A repeated check must never pin a broken forward across a k3s restart.
+	defer client.ForgetServiceAddress(platform.Namespace, platform.S3Service, platform.S3Port)
+	return registrys3.Check(ctx, client, string(secret.Data[registrys3.Access]), string(secret.Data[registrys3.Key]))
 }

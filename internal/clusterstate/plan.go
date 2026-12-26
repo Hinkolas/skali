@@ -1,6 +1,7 @@
 package clusterstate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -48,8 +49,26 @@ type Plan struct {
 }
 
 func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Plan, error) {
+	if m := state.RegistryMigration; m.Phase == RegistryComplete && target.Platform.Enabled {
+		if _, ok := target.Nodes[m.SourceNode]; !ok {
+			return Plan{}, errors.New("retire the retained registry volume before removing its host")
+		}
+	}
 	if err := validateRevision(target.Nodes, target.Platform); err != nil {
 		return Plan{}, err
+	}
+	if !from.Platform.Enabled && target.Platform.Enabled && target.Platform.RegistryBackend != layout.RegistryS3 {
+		return Plan{}, errors.New("initializing a managed registry requires internal S3")
+	}
+	if from.Platform.Enabled && target.Platform.Enabled &&
+		(from.Platform.RegistryBackend == layout.RegistryS3) != (target.Platform.RegistryBackend == layout.RegistryS3) {
+		return Plan{}, fmt.Errorf("registry storage cannot change without migrating the existing images")
+	}
+	// Imported layouts and direct edits must preserve a committed data
+	// node too. Only a separate migration can release its pin.
+	if from.Platform.Enabled && target.Platform.Enabled && from.Platform.RegistryNode != "" &&
+		from.Platform.RegistryNode != target.Platform.RegistryNode {
+		return Plan{}, errorsRegistryNode()
 	}
 	plan := Plan{
 		FromRevision: from.ID, TargetRevision: target.ID,
@@ -110,20 +129,21 @@ func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Pl
 		}
 	}
 
-	if target.Platform.Enabled && (!from.Platform.Enabled || versionChanged ||
-		plan.DatabaseTierFrom != plan.DatabaseTierTo || topologyChanged(plan.Actions)) {
-		detail := fmt.Sprintf("reconcile platform once at database tier %s", plan.DatabaseTierTo)
-		if versionChanged {
-			detail = "move the platform bundle to " + target.Platform.Version
-		}
-		plan.Actions = append(plan.Actions, Action{Kind: ActionReconcilePlatform, Detail: detail})
-	}
-
-	// Removals are agent-first in display but the reconciler may impose
-	// additional data and quorum sequencing.
+	// Collect removals now, but schedule them after the platform reconcile.
+	// An S3 registry may need to move or resize even at the same database tier.
 	var removals []Action
+	retiringRegistry := false
 	for _, node := range SortedRevisionNodes(from.Nodes) {
-		if _, exists := target.Nodes[node.ID]; exists {
+		next, retained := target.Nodes[node.ID]
+		if target.Platform.RegistryBackend == layout.RegistryS3 {
+			if slices.Contains(node.Capabilities, layout.CapabilityRegistry) && !slices.Contains(next.Capabilities, layout.CapabilityRegistry) {
+				retiringRegistry = true
+			}
+			if slices.Contains(node.Capabilities, layout.CapabilityObjectStorage) && !slices.Contains(next.Capabilities, layout.CapabilityObjectStorage) {
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf("removing object storage on %s can lose registry images. Verify replicated volumes and metadata backups first", node.Name))
+			}
+		}
+		if retained {
 			continue
 		}
 		kind := ActionRemoveAgent
@@ -136,6 +156,18 @@ func BuildPlan(state *State, from, target Revision, rebalanceWorkloads bool) (Pl
 		})
 		plan.Destructive = true
 	}
+
+	if target.Platform.Enabled && (!from.Platform.Enabled || versionChanged || retiringRegistry ||
+		plan.DatabaseTierFrom != plan.DatabaseTierTo || topologyChanged(plan.Actions)) {
+		detail := fmt.Sprintf("reconcile platform once at database tier %s", plan.DatabaseTierTo)
+		if versionChanged {
+			detail = "move the platform bundle to " + target.Platform.Version
+		}
+		plan.Actions = append(plan.Actions, Action{Kind: ActionReconcilePlatform, Detail: detail})
+	}
+
+	// Removals are agent-first in display but the reconciler may impose
+	// additional data and quorum sequencing.
 	sort.SliceStable(removals, func(i, j int) bool {
 		return removals[i].Kind == ActionRemoveAgent && removals[j].Kind == ActionRemoveServer
 	})

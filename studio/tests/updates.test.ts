@@ -4,6 +4,7 @@ import {
 	tallyVersions,
 	updatePresentation,
 	updateSummary,
+	updateTracker,
 	type UpdateStatus
 } from '../src/lib/types/updates';
 
@@ -55,4 +56,54 @@ test('tallyVersions names one version or spells out a split', () => {
 test('commonVersion picks the most reported version', () => {
 	expect(commonVersion(['v1', 'v2', 'v2'])).toBe('v2');
 	expect(commonVersion([undefined])).toBeUndefined();
+});
+
+test('older daemons show the next node between tasks and then the platform', () => {
+	const status = {
+		summary: { state: 'updating', progress: { phase: 'Updating nodes' } },
+		operation: {
+			phase: 'upgrading-nodes',
+			steps: [
+				{ node: 'cp-1', phase: 'complete' },
+				{ node: 'worker-2', phase: 'pending' }
+			]
+		}
+	} as UpdateStatus;
+	expect(updateTracker(status).activity).toBe('Next up is worker-2 (node 2 of 2).');
+	status.operation!.steps[1].phase = 'complete';
+	expect(updateTracker(status).index).toBe(1);
+	expect(updateTracker(status).phase).toBe('Updating platform');
+	status.operation!.phase = 'activating-topology';
+	expect(updateTracker(status).activity).toContain('platform');
+	status.operation!.phase = 'failed';
+	expect(updateTracker(status).index).toBe(1);
+});
+
+test('server progress explains migrations and keeps verification failures on the right stage', () => {
+	const status = {
+		summary: {
+			state: 'updating',
+			progress: { phase: 'Platform migration', stage: 'platform', activity: 'Moving data' }
+		},
+		operation: { phase: 'reconciling-platform', steps: [] }
+	} as unknown as UpdateStatus;
+	expect(updateTracker(status)).toMatchObject({ index: 1, activity: 'Moving data' });
+	status.operation!.phase = 'failed';
+	status.operation!.error = 'Waiting for cp-1';
+	status.summary.state = 'failed';
+	status.summary.progress.stage = 'verify';
+	expect(updateTracker(status)).toMatchObject({ index: 2, activity: 'Waiting for cp-1' });
+});
+
+test('disruptive updates always ask for review, including a retry from an older daemon', () => {
+	for (const action of ['update', 'finish', 'retry'] as const) {
+		const status = {
+			summary: {
+				state: action === 'retry' ? 'failed' : 'available',
+				action,
+				approval: { title: 'Move images', detail: 'Writes pause', token: 'release' }
+			}
+		} as UpdateStatus;
+		expect(updatePresentation(status).action).toBe('Review update');
+	}
 });

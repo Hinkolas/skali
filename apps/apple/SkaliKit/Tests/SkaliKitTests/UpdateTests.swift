@@ -20,6 +20,27 @@ struct UpdateTests {
         #expect(status.clusterVersion == "v0.0.0-dev")
     }
 
+    @Test func decodesScheduledRegistryCleanup() throws {
+        let json = """
+        {"installed":{"version":"v0.1.5"},"channel":"stable","auto_update":false,
+         "registry_cleanup":{"state":"retained","node":"server","detail":"Waiting","scheduled_at":"2026-10-23T21:23:47Z"}}
+        """
+        let status = try JSONCoding.decoder.decode(UpdateStatus.self, from: Data(json.utf8))
+        #expect(status.registryCleanup?.node == "server")
+        #expect(status.registryCleanup?.scheduledAt != nil)
+    }
+
+    @Test func decodesMigrationApprovalOnRetry() throws {
+        let json = """
+        {"state":"failed","action":"retry","target_version":"v0.1.5",
+         "approval":{"title":"Move images","detail":"Writes pause","token":"this-operation"},
+         "progress":{"done":1,"total":3,"percent":33,"phase":"Platform"}}
+        """
+        let summary = try JSONCoding.decoder.decode(UpdateStatus.Summary.self, from: Data(json.utf8))
+        #expect(summary.approval?.token == "this-operation")
+        #expect(summary.approval?.detail == "Writes pause")
+    }
+
     @Test func decodesARunningOperation() throws {
         let json = """
         {"summary":{"state":"updating","target_version":"v0.2.0","action":"",
@@ -62,6 +83,29 @@ struct UpdateTests {
         #expect(stage("reconciling-platform") == .platform)
         #expect(stage("verifying") == .verify)
         #expect(stage("complete") == nil)
+    }
+
+    @Test func handoffsAndFailuresKeepTheirStage() throws {
+        func status(_ phase: String, _ last: UpdateOperation.Step.Phase,
+                    _ progress: UpdateStatus.Summary.Progress = .init(done: 1, total: 4, percent: 25, phase: "Updating nodes")) -> UpdateStatus {
+            let operation = UpdateOperation(id: "update", phase: phase, startedAt: .now, updatedAt: .now, steps: [
+                .init(nodeId: "a", node: "controller", phase: .complete),
+                .init(nodeId: "b", node: "worker", phase: last)
+            ])
+            return UpdateStatus(installed: .init(version: "v1.0.0"),
+                                summary: .init(state: phase == "failed" ? .failed : .updating, progress: progress),
+                                channel: .stable, autoUpdate: false, operation: operation)
+        }
+        #expect(status("upgrading-nodes", .pending).activity == "Next up is worker (node 2 of 2).")
+        #expect(status("upgrading-nodes", .complete).currentStage == .platform)
+        #expect(status("activating-topology", .complete).progressTitle == "Updating platform")
+        #expect(status("failed", .complete).currentStage == .platform)
+        let json = """
+        {"done":3,"total":4,"percent":75,"phase":"Post-update cleanup","stage":"verify","activity":"Retiring old resources"}
+        """
+        let progress = try JSONCoding.decoder.decode(UpdateStatus.Summary.Progress.self, from: Data(json.utf8))
+        #expect(status("failed", .complete, progress).currentStage == .verify)
+        #expect(status("verifying", .complete, progress).activity == "Retiring old resources")
     }
 
     @Test func talliesVersionsAcrossNodes() {

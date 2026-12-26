@@ -40,7 +40,8 @@ func (h *updatesHandlers) scan(w http.ResponseWriter, r *http.Request) {
 
 func (h *updatesHandlers) apply(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Version string `json:"version"`
+		Version  string `json:"version"`
+		Approval string `json:"approval"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, codeBadRequest, err.Error())
@@ -50,7 +51,7 @@ func (h *updatesHandlers) apply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, "version is required")
 		return
 	}
-	status, err := h.updates.Apply(r.Context(), req.Version)
+	status, err := h.updates.Apply(r.Context(), req.Version, req.Approval)
 	if err != nil {
 		h.writeApplyError(w, r, err)
 		return
@@ -59,7 +60,16 @@ func (h *updatesHandlers) apply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *updatesHandlers) resume(w http.ResponseWriter, r *http.Request) {
-	status, err := h.updates.Resume(r.Context())
+	var req struct {
+		Approval string `json:"approval"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, codeBadRequest, err.Error())
+			return
+		}
+	}
+	status, err := h.updates.Resume(r.Context(), req.Approval)
 	if err != nil {
 		h.writeApplyError(w, r, err)
 		return

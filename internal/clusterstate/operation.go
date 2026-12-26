@@ -36,6 +36,18 @@ const maxParallelAgents = 4
 // resumable operation journal. Repeating it while that same target is active
 // returns the existing operation.
 func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan, Operation, error) {
+	if err := state.CheckRegistryIdle(); err != nil {
+		return Plan{}, Operation{}, err
+	}
+	// A topology apply cannot acknowledge a migration for a failed release.
+	if op, ok := state.Operations[state.CurrentOperation]; ok && op.Phase == OperationFailed &&
+		IsReleaseOperation(state, op) && state.RegistryApprovalRequired(op) {
+		return Plan{}, Operation{}, errors.New("approve the registry migration through skali cluster upgrade before resuming this update")
+	}
+	return freezeCandidate(state, rebalanceWorkloads, now)
+}
+
+func freezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan, Operation, error) {
 	if state.CurrentOperation != "" {
 		operation, ok := state.Operations[state.CurrentOperation]
 		if !ok {
@@ -47,6 +59,15 @@ func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan
 			// again; no proven step is replayed.
 			if operation.Phase == OperationFailed {
 				operation.Phase = OperationPending
+				if IsReleaseOperation(state, operation) && operation.TopologyActivated && allActionComplete(operation, NodeActionUpgrade) {
+					operation.Phase = OperationPlatform
+					if operation.FailedPhase == OperationVerifying {
+						operation.Phase = OperationVerifying
+					}
+				}
+				operation.AwaitingRegistryApproval = false
+				operation.FailedPhase = ""
+				operation.Activity = ""
 				operation.LastError = ""
 				operation.UpdatedAt = now.UTC().Truncate(time.Second)
 				state.Operations[operation.ID] = operation
@@ -229,6 +250,7 @@ func MarkEtcdSnapshot(state *State, succeeded bool, lastError string, now time.T
 	} else {
 		operation.EtcdSnapshot = StepFailed
 		operation.LastError = lastError
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 	}
 	operation.UpdatedAt = now
@@ -342,6 +364,7 @@ func CompleteNodeAction(state *State, nodeID, attemptID string, succeeded bool,
 		step.Phase = StepFailed
 		step.LastError = lastError
 		operation.LastError = lastError
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 	}
 	step.UpdatedAt = now.UTC().Truncate(time.Second)
@@ -390,6 +413,9 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 	if err != nil {
 		return err
 	}
+	if w := state.ReleaseWork; succeeded && w.Pending(operation.ID) && w.Tasks[w.Next].Action != MigrationCleanup {
+		return errors.New("platform migrations are incomplete")
+	}
 	if !allActionComplete(operation, NodeActionInstall) ||
 		!allActionComplete(operation, NodeActionCapabilities) ||
 		!allActionComplete(operation, NodeActionUpgrade) {
@@ -397,6 +423,7 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 	}
 	now = now.UTC().Truncate(time.Second)
 	if !succeeded {
+		operation.FailedPhase = operation.Phase
 		operation.Phase = OperationFailed
 		operation.LastError = lastError
 	} else if hasIncompleteAction(operation, NodeActionRemove) {
@@ -407,6 +434,7 @@ func AdvancePlatform(state *State, succeeded bool, lastError string, now time.Ti
 		operation.LastError = ""
 	} else {
 		operation.Phase = OperationVerifying
+		operation.Activity = ""
 		operation.LastError = ""
 	}
 	operation.UpdatedAt = now
@@ -469,6 +497,9 @@ const HeartbeatWindow = 2 * time.Minute
 // Updatable reports why a version change cannot start right now, or nil:
 // the Studio shows the reason and disables the button before anyone asks.
 func Updatable(state *State, now time.Time) error {
+	if err := state.CheckRegistryIdle(); err != nil {
+		return err
+	}
 	if state.CurrentOperation != "" {
 		return ErrOperationActive
 	}
@@ -505,9 +536,16 @@ func RequestPlatformVersion(state *State, target string, now time.Time) (Plan, O
 	if err != nil {
 		return Plan{}, Operation{}, err
 	}
+	if err := checkRegistryRelease(converged, target); err != nil {
+		return Plan{}, Operation{}, err
+	}
 	if converged.Platform.Version != "" && !version.Older(converged.Platform.Version, target) {
 		return Plan{}, Operation{}, fmt.Errorf("the platform already runs %s; %s is not newer",
 			converged.Platform.Version, target)
+	}
+	// This older version-only path cannot record an approval.
+	if NeedsRegistryMigration(converged.Platform.RegistryBackend, target) {
+		return Plan{}, Operation{}, errors.New("use skali cluster upgrade to approve the registry migration")
 	}
 	if _, err := state.EditCandidate(now, func(_ map[string]RevisionNode, platform *PlatformState) error {
 		platform.Version = target
@@ -526,9 +564,10 @@ func FailOperation(state *State, lastError string, now time.Time) error {
 	if !ok {
 		return errors.New("active operation is missing")
 	}
-	if operation.Phase == OperationComplete {
+	if operation.Phase == OperationComplete || operation.Phase == OperationFailed {
 		return nil
 	}
+	operation.FailedPhase = operation.Phase
 	operation.Phase = OperationFailed
 	operation.LastError = lastError
 	operation.UpdatedAt = now.UTC().Truncate(time.Second)
@@ -541,6 +580,13 @@ func CompleteOperation(state *State, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if operation.Phase == OperationFailed {
+		return ErrOperationActive
+	}
+	if state.ReleaseWork.Pending(operation.ID) {
+		return errors.New("release migrations are incomplete")
+	}
+	operation.Activity = ""
 	for _, step := range operation.NodeSteps {
 		if step.Phase != StepComplete {
 			return errors.New("cluster operation still has incomplete node actions")
@@ -556,6 +602,9 @@ func CompleteOperation(state *State, now time.Time) error {
 	state.Platform = target.Platform
 	state.TargetRevision = ""
 	state.CurrentOperation = ""
+	if state.RegistryMigration.OperationID == operation.ID {
+		state.RegistryMigration.scheduleRetirement(now)
+	}
 	if state.CandidateRevision == target.ID {
 		state.CandidateRevision = target.ID
 	}

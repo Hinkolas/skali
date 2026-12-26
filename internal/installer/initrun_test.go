@@ -42,6 +42,17 @@ func TestInitAdminValidation(t *testing.T) {
 	require.NotContains(t, err.Error(), "admin credentials")
 }
 
+func TestManagedInitRequiresIndependentBootstrapImage(t *testing.T) {
+	t.Parallel()
+	err := ValidateInitOptions(InitOptions{
+		Endpoints:   Endpoints{API: "skali.example.com", Registry: "registry.example.com"},
+		TLS:         TLSConfig{IssuerEmail: "ops@example.com"},
+		SkalidImage: "registry.example.com/skalid:dev",
+		SkipAdmin:   true,
+	})
+	require.ErrorContains(t, err, "before the managed registry")
+}
+
 func TestLayoutFromNodes(t *testing.T) {
 	t.Parallel()
 	nodes := []corev1.Node{
@@ -120,11 +131,18 @@ func TestPrintLayoutAndTopology(t *testing.T) {
 	}, "production")
 	var out strings.Builder
 	printLayout(&out, live)
-	printTopology(&out, live.Topology(), firstCapableNode(live, layout.CapabilityRegistry))
+	printTopology(&out, live.Topology())
 	rendered := out.String()
 	require.Contains(t, rendered, "cluster layout")
 	require.Contains(t, rendered, "NODE")
 	require.Contains(t, rendered, "cp-1  server  application, database, object-storage, registry, edge")
 	require.Contains(t, rendered, "database availability tier  single (1 database node)")
-	require.Contains(t, rendered, "registry placement          cp-1 (installer-owned volume)")
+	require.Contains(t, rendered, "registry storage            internal S3")
+	require.Contains(t, rendered, "one storage node, image data is not replicated")
+	require.NoError(t, validateInitTopology(live.Topology()))
+	for _, capability := range layout.Capabilities {
+		topology := live.Topology()
+		delete(topology.Capable, capability)
+		require.ErrorContains(t, validateInitTopology(topology), capability)
+	}
 }

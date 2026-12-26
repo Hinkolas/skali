@@ -366,6 +366,7 @@ func runServe() error {
 			Enqueue:  func(environmentID uuid.UUID) { kernel.EnqueueFor(environmentID, reconcile.ReasonSubstrate) },
 		}, substrate.Config{
 			Managed:      cfg.ManagedCluster,
+			RegistryS3:   cfg.RegistryS3,
 			Capabilities: cfg.Capabilities,
 			Resync:       cfg.ReconcileResync,
 		})

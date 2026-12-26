@@ -89,6 +89,7 @@ func TestLiveProfileHashStability(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	record := liveProfileRecord()
+	record.RegistryBackend = layout.RegistryS3
 	record.Edge = &EdgeConfig{ProxyProtocol: &ProxyProtocolConfig{TrustedIPs: []string{"10.0.0.2/32"}}}
 	client := fakeClientWith(liveProfileObjects()...)
 	fake := &host.Fake{FS: map[string][]byte{
@@ -122,7 +123,8 @@ func TestLiveProfileHashStability(t *testing.T) {
 			Capabilities:    layout.UnionCapabilities(expectedLayout.Nodes),
 			DatabaseTier:    topology.DatabaseTier,
 			DatabaseStorage: DefaultDatabaseStorage,
-			RegistryStorage: DefaultRegistryStorage,
+			RegistryBackend: layout.RegistryS3,
+			RegistryHosts:   expectedLayout.RegistryHosts(layout.RegistryS3),
 			// A recorded balancer reaches the edge on every reconverge
 			// (upgrade, tier apply, repair), not only at init.
 			ProxyProtocolTrustedIPs: []string{"10.0.0.2/32"},
@@ -168,4 +170,32 @@ func TestLiveProfileRefusals(t *testing.T) {
 	// The full profile reconstructs without a separate Studio deployment.
 	_, _, err = LiveProfile(ctx, fakeClientWith(liveProfileObjects()...), fake, liveProfileRecord())
 	require.NoError(t, err)
+}
+
+func TestRegistryBackendPersists(t *testing.T) {
+	t.Parallel()
+	record := liveProfileRecord()
+	record.RegistryBackend = layout.RegistryS3
+	canonical, err := record.CanonicalYAML()
+	require.NoError(t, err)
+	require.Contains(t, canonical, "registryBackend: s3")
+	restored, err := parseRecord([]byte(canonical), "test")
+	require.NoError(t, err)
+	runner := &host.Fake{FS: map[string][]byte{K3sRegistriesPath: []byte(k3sRegistriesYAML("pull-secret-value"))}}
+	profile, _, err := LiveProfile(t.Context(), fakeClientWith(liveProfileObjects()...), runner, restored)
+	require.NoError(t, err)
+	require.Equal(t, layout.RegistryS3, profile.Production.RegistryBackend)
+	require.Equal(t, []string{"cp-1"}, profile.Production.RegistryHosts)
+	peer := labeledNode("cp-2", false, layout.CapabilityRegistry)
+	peer.Labels[layout.ClusterLabel] = record.Cluster
+	objects := append(liveProfileObjects(), &peer)
+	pair, _, err := LiveProfile(t.Context(), fakeClientWith(objects...), runner, restored)
+	require.NoError(t, err)
+	require.Equal(t, []string{"cp-1", "cp-2"}, pair.Production.RegistryHosts)
+	require.NotEqual(t, bundle.Hash(profile), bundle.Hash(pair))
+	require.Empty(t, profile.Production.RegistryNode)
+	require.Equal(t, canonical, profile.Production.InstallationRecord)
+	record.RegistryBackend = "unexpected"
+	_, err = record.CanonicalYAML()
+	require.ErrorContains(t, err, "unknown registry backend")
 }

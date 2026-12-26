@@ -76,6 +76,13 @@ export interface UpdateOperation {
 
 /** GET /v1/system/updates */
 export interface UpdateStatus {
+	registry_cleanup?: {
+		state: 'retained' | 'pending' | 'reclaiming' | 'blocked' | 'retired';
+		node: string;
+		detail: string;
+		scheduled_at?: string;
+		retired_at?: string;
+	};
 	summary: {
 		state:
 			| 'unknown'
@@ -90,9 +97,22 @@ export interface UpdateStatus {
 		target_version?: string;
 		action: '' | 'update' | 'finish' | 'retry';
 		detail?: string;
-		progress: { done: number; total: number; percent: number; phase: string };
+		approval?: { token: string; title: string; detail: string };
+		progress: {
+			done: number;
+			total: number;
+			percent: number;
+			phase: string;
+			stage?: 'nodes' | 'platform' | 'verify' | 'complete';
+			activity?: string;
+		};
 	};
-	installed: { version: string; platform_version?: string; url?: string };
+	installed: {
+		version: string;
+		platform_version?: string;
+		registry_backend?: 's3' | 'filesystem';
+		url?: string;
+	};
 	channel: UpdateChannel;
 	auto_update: boolean;
 	last_checked_at: string | null;
@@ -149,8 +169,9 @@ export function updatePresentation(status: UpdateStatus) {
 	return {
 		title: summary ? labels[summary.state] : labels.unknown,
 		pill: summary ? pills[summary.state] : pills.unknown,
-		action:
-			summary?.action === 'finish'
+		action: summary?.approval
+			? 'Review update'
+			: summary?.action === 'finish'
 				? 'Finish update'
 				: summary?.action === 'retry'
 					? 'Retry'
@@ -206,4 +227,53 @@ export function tallyVersions(values: (string | undefined)[]): string {
 		.map(([v, n]) => (counts.size === 1 ? v : `${n} on ${v}`));
 	if (missing > 0) parts.push(`${missing} not reported`);
 	return parts.join(' · ');
+}
+
+/** One version of Studio can span two versions of the API during rollout. */
+export function updateTracker(status: UpdateStatus) {
+	const { progress, state } = updateSummary(status);
+	const operation = status.operation;
+	const steps = operation?.steps ?? [];
+	const completed = steps.filter((s) => s.phase === 'complete').length;
+	const active = steps.find((s) => s.phase === 'running');
+	const failed = steps.find((s) => s.phase === 'failed');
+	const next = steps.find((s) => s.phase === 'pending' || s.phase === 'failed');
+	const finishedNodes = steps.length > 0 && completed === steps.length;
+	const legacyStage =
+		operation?.phase === 'verifying'
+			? 'verify'
+			: operation?.phase === 'complete'
+				? 'complete'
+				: finishedNodes ||
+					  [
+							'activating-topology',
+							'reconciling-platform',
+							'awaiting-platform-initialization'
+					  ].includes(operation?.phase ?? '')
+					? 'platform'
+					: 'nodes';
+	const stage = progress.stage ?? legacyStage;
+	const index = { nodes: 0, platform: 1, verify: 2, complete: 3 }[stage];
+	let activity = progress.activity;
+	if (!activity) {
+		if (stage === 'verify') activity = 'Checking node versions and the platform rollout.';
+		else if (stage === 'platform') activity = 'Checking the cluster and updating the platform.';
+		else if (active)
+			activity = `Updating ${active.node} (node ${completed + 1} of ${steps.length}).`;
+		else if (next) activity = `Next up is ${next.node} (node ${completed + 1} of ${steps.length}).`;
+		else activity = 'Checking the release and cluster.';
+	}
+	const phase = !progress.stage && stage === 'platform' ? 'Updating platform' : progress.phase;
+	return {
+		index,
+		phase,
+		completed,
+		active,
+		failed,
+		next: state === 'updating' ? next : undefined,
+		activity:
+			state === 'failed'
+				? failed?.error || operation?.error || progress.activity || 'No error was recorded.'
+				: activity
+	};
 }

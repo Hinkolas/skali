@@ -125,6 +125,9 @@ func uninstallBundle(ctx context.Context, out *os.File, reader *bufio.Reader,
 	if record.Reconciled() {
 		reconciledStore = &clusterstate.Store{Client: client.Clientset}
 		if _, err := reconciledStore.Update(ctx, func(state *clusterstate.State) error {
+			if err := state.CheckRegistryIdle(); err != nil {
+				return err
+			}
 			if state.CurrentOperation != "" {
 				return fmt.Errorf("cluster operation %s is active; let it finish before removing the bundle",
 					state.CurrentOperation)
@@ -158,6 +161,7 @@ func uninstallBundle(ctx context.Context, out *os.File, reader *bufio.Reader,
 					platform *clusterstate.PlatformState) error {
 					platform.Enabled = false
 					platform.RegistryNode = ""
+					platform.RegistryBackend = ""
 					return nil
 				})
 			if err != nil {
@@ -166,6 +170,7 @@ func uninstallBundle(ctx context.Context, out *os.File, reader *bufio.Reader,
 			state.ConvergedRevision = revision.ID
 			state.CandidateRevision = revision.ID
 			state.Platform = revision.Platform
+			state.RegistryMigration = clusterstate.RegistryMigration{}
 			state.ReconciliationPaused = false
 			return nil
 		}); err != nil {

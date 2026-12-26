@@ -87,7 +87,7 @@ func TestUpdateSurvivesControllerLeaseHandoff(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, acquired)
 	_, err = store.Update(ctx, func(s *clusterstate.State) error {
-		_, err := clusterstate.RequestRelease(s, "v0.1.0-alpha.5", now)
+		_, err := clusterstate.RequestRelease(s, "v0.1.0-alpha.5", "", now)
 		if err != nil {
 			return err
 		}

@@ -281,6 +281,21 @@ func printReconciledStatus(out *os.File, status *installer.Status, all ...bool) 
 		return
 	}
 	state := status.Reconciled
+	if m := state.RegistryMigration; m.Phase != "" {
+		printStatusRow(out, style, "migration", "registry "+m.Phase+" on "+m.Owner)
+		switch {
+		case m.RetireError != "":
+			printStatusRow(out, style, "cleanup", style.BrightYellow(m.RetireError))
+		case !m.RetiredAt.IsZero():
+			printStatusRow(out, style, "cleanup", "registry volume retired "+m.RetiredAt.Format(time.RFC3339))
+		case m.AwaitingDisk:
+			printStatusRow(out, style, "cleanup", "waiting for disk confirmation from the original host")
+		case !m.DeleteStartedAt.IsZero():
+			printStatusRow(out, style, "cleanup", "waiting for registry volume reclamation")
+		case !m.RetireAfter.IsZero():
+			printStatusRow(out, style, "cleanup", "registry volume eligible for deletion at "+m.RetireAfter.Format(time.RFC3339))
+		}
+	}
 	if state.ReconciliationPaused {
 		printStatusRow(out, style, "reconcile",
 			style.BrightYellow("paused for recovery"))
@@ -582,7 +597,7 @@ func runMenu(ctx context.Context, out *os.File, status *installer.Status) error 
 		case "tier":
 			return runTierFlow(ctx, out, reader, false)
 		case "upgrade":
-			return runUpgradeFlow(ctx, out, reader, false)
+			return runUpgradeFlow(ctx, out, reader, false, false)
 		case "repair":
 			return runRepairFlow(ctx, out, reader, false)
 		case "uninstall":

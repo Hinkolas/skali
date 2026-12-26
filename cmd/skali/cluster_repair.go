@@ -44,6 +44,11 @@ func runRepairFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes 
 	if err != nil {
 		return err
 	}
+	if status.Reconciled != nil {
+		if err := status.Reconciled.CheckRegistryIdle(); err != nil {
+			return err
+		}
+	}
 	if status.Reconciled != nil && status.Reconciled.ReconciliationPaused {
 		if !yes {
 			if !cliprompt.Interactive() {
@@ -210,7 +215,7 @@ func runRepairFlow(ctx context.Context, out *os.File, reader *bufio.Reader, yes 
 	progress.Done("")
 
 	fmt.Fprintln(out)
-	final, err := installer.Diagnose(ctx, runner(), installer.DiagnoseOptions{})
+	final, err := installer.Diagnose(ctx, runner(), installer.DiagnoseOptions{AfterRepair: true})
 	if err != nil {
 		return err
 	}

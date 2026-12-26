@@ -38,7 +38,7 @@ struct UpdateNodesView: View {
     private var subtitle: String {
         guard let status = session.system.updates else { return "" }
         if let operation = status.operation, operation.phase != "complete" {
-            return [operation.phaseLabel, operation.targetVersion.map(displayVersion)]
+            return [status.summary.state == .failed ? "Stopped · \(status.progressTitle)" : status.progressTitle, operation.targetVersion.map(displayVersion)]
                 .compactMap(\.self).joined(separator: " · ")
         }
         return "Cluster release \(status.summary.convergedVersion.map(displayVersion) ?? "not verified")"

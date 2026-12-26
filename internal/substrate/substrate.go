@@ -159,7 +159,8 @@ type Config struct {
 	// apply, tiers derive from database-capable node counts, and the default
 	// shared pool is ensured eagerly at boot. Local dev leaves this false:
 	// every claim collapses onto the single dev pool and pools start lazily.
-	Managed bool
+	Managed    bool
+	RegistryS3 bool
 	// Capabilities is the installation's declared capability set; the eager
 	// boot ensure runs only when it includes the database capability.
 	Capabilities []string

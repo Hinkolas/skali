@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -33,8 +34,7 @@ const (
 	SeverityFail
 )
 
-// Check is one diagnostic probe result; Sub carries pod-level drilldown
-// lines under a failing component.
+// Check is one diagnostic probe result; Sub carries drilldown lines.
 type Check struct {
 	Name     string
 	Severity Severity
@@ -42,9 +42,8 @@ type Check struct {
 	Sub      []string
 }
 
-// Diagnosis is the full read-only report. It is built from host state and
-// the Kubernetes API alone: never the Skali API, the product database, or
-// the registry, so it stays available exactly when those are down.
+// Diagnosis reads host state and Kubernetes resources, plus a bounded S3
+// probe for an S3 registry. It works without the Skali API or registry.
 type Diagnosis struct {
 	Host        *Host
 	Checks      []Check
@@ -67,6 +66,9 @@ func (d *Diagnosis) Fails() int {
 type DiagnoseOptions struct {
 	// Client overrides the kube client; nil derives it from the runner.
 	Client *kube.Client
+	// AfterRepair allows a restarted kubelet to re-establish pod forwarding
+	// before the final S3 health check. Interactive diagnosis stays immediate.
+	AfterRepair bool
 }
 
 // registriesState classifies the host's registries.yaml.
@@ -243,12 +245,15 @@ func Diagnose(ctx context.Context, runner host.Runner, opts DiagnoseOptions) (*D
 		}
 	}
 	expectBundle := detected.Record == nil || detected.Record.Versions.Bundle != ""
-	if !expectBundle {
-		if published, err := InClusterRecord(ctx, client); err == nil && published != nil {
-			expectBundle = published.Versions.Bundle != ""
-		}
+	record := detected.Record
+	if published, err := InClusterRecord(ctx, client); err == nil && published != nil {
+		record = published
+		expectBundle = expectBundle || published.Versions.Bundle != ""
 	}
-	diagnoseKubernetes(ctx, runner, client, diagnosis, suggest, expectBundle)
+	registry := diagnoseKubernetes(ctx, runner, client, diagnosis, suggest, expectBundle)
+	if registry != nil || (record != nil && record.RegistryBackend == layout.RegistryS3) {
+		diagnoseRegistry(ctx, client, diagnosis, suggest, registry, record, opts.AfterRepair)
+	}
 	return diagnosis, nil
 }
 
@@ -256,7 +261,7 @@ func Diagnose(ctx context.Context, runner host.Runner, opts DiagnoseOptions) (*D
 // bootstrap database, the registry and skalid deployments, warn-only
 // volume checks, and the platform's own certificates.
 func diagnoseKubernetes(ctx context.Context, runner host.Runner, client *kube.Client, diagnosis *Diagnosis,
-	suggest func(string), expectBundle bool) {
+	suggest func(string), expectBundle bool) *appsv1.Deployment {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	nodes, err := client.Clientset.CoreV1().Nodes().List(probeCtx, metav1.ListOptions{})
 	cancel()
@@ -265,7 +270,7 @@ func diagnoseKubernetes(ctx context.Context, runner host.Runner, client *kube.Cl
 			Name: "kubernetes api", Severity: SeverityFail, Detail: "unreachable",
 		})
 		suggest("skali cluster repair")
-		return
+		return nil
 	}
 	diagnosis.Checks = append(diagnosis.Checks, Check{Name: "kubernetes api", Detail: "reachable"})
 
@@ -299,16 +304,17 @@ func diagnoseKubernetes(ctx context.Context, runner host.Runner, client *kube.Cl
 		diagnosis.Checks = append(diagnosis.Checks, Check{
 			Name: "platform bundle", Detail: "not initialized yet (expected)",
 		})
-		return
+		return nil
 	}
 
 	databaseFailed := diagnoseDatabase(ctx, client, diagnosis, suggest)
-	diagnoseDeployment(ctx, client, diagnosis, suggest,
-		"managed registry", "skali-registry", "app.kubernetes.io/name=skali-registry", false)
+	registry := diagnoseDeployment(ctx, client, diagnosis, suggest,
+		"managed registry", "skali-registry", registrySelector, false)
 	diagnoseDeployment(ctx, client, diagnosis, suggest,
 		"skalid", "skalid", "app.kubernetes.io/name=skalid", databaseFailed)
 	diagnoseVolumes(ctx, client, diagnosis)
 	diagnoseCertificates(ctx, runner, client, diagnosis, suggest)
+	return registry
 }
 
 // diagnoseNodeNetwork covers the failure that looks like nothing else: a
@@ -541,14 +547,14 @@ func diagnoseDatabase(ctx context.Context, client *kube.Client, diagnosis *Diagn
 }
 
 func diagnoseDeployment(ctx context.Context, client *kube.Client, diagnosis *Diagnosis, suggest func(string),
-	label, name, selector string, databaseFailed bool) {
+	label, name, selector string, databaseFailed bool) *appsv1.Deployment {
 	deployment, err := client.Clientset.AppsV1().Deployments(bundle.Namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		diagnosis.Checks = append(diagnosis.Checks, Check{
 			Name: label, Severity: SeverityFail, Detail: "not found",
 		})
 		suggest("skali cluster repair")
-		return
+		return nil
 	}
 	desired := int32(1)
 	if deployment.Spec.Replicas != nil {
@@ -556,7 +562,7 @@ func diagnoseDeployment(ctx context.Context, client *kube.Client, diagnosis *Dia
 	}
 	if deployment.Status.AvailableReplicas >= desired {
 		diagnosis.Checks = append(diagnosis.Checks, Check{Name: label, Detail: "healthy"})
-		return
+		return deployment
 	}
 	sub := podIssues(ctx, client, selector, suggest)
 	detail := fmt.Sprintf("%d/%d replicas available", deployment.Status.AvailableReplicas, desired)
@@ -573,6 +579,7 @@ func diagnoseDeployment(ctx context.Context, client *kube.Client, diagnosis *Dia
 		Name: label, Severity: SeverityFail, Detail: detail, Sub: sub,
 	})
 	suggest("skali cluster repair")
+	return deployment
 }
 
 // podIssues renders per-pod drilldown lines for the labeled skali-system

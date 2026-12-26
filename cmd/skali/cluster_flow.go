@@ -243,7 +243,7 @@ func promptCapabilities(ctx context.Context, out *os.File, reader *bufio.Reader)
 	}
 	return promptSession(out, reader).MultiSelect(ctx, cliprompt.MultiSelectOptions{
 		Title:         "What should this node run?",
-		Description:   "Capabilities control workload placement.",
+		Description:   "A single server needs all five capabilities. Larger clusters can split them across nodes.",
 		Options:       options,
 		DefaultValues: append([]string(nil), layout.Capabilities...),
 		Validate: func(values []string) error {
@@ -314,9 +314,6 @@ func runInteractiveInit(ctx context.Context, out *os.File, reader *bufio.Reader,
 	if err != nil {
 		progress.Abort()
 		return err
-	}
-	if prepared != nil {
-		opts.RegistryNode = prepared.RegistryNode
 	}
 	result, err := installer.Init(ctx, runner(), record, opts)
 	if err != nil {

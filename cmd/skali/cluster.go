@@ -43,7 +43,7 @@ func newClusterCommand() *cobra.Command {
 		newClusterTierCommand(), newClusterDiagnoseCommand(), newClusterRepairCommand(), newClusterRestoreCommand(),
 		newClusterNodeCommand(), newClusterChangesCommand(), newClusterPlanCommand(), newClusterApplyCommand(),
 		newClusterRebalanceCommand(), newClusterAddressesCommand(),
-		newClusterResetPasswordCommand())
+		newClusterResetPasswordCommand(), newClusterMigrateRegistryCommand())
 	return cluster
 }
 

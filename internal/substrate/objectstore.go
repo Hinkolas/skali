@@ -329,6 +329,7 @@ func (c *Controller) ensureObjectStore(ctx context.Context, row store.ObjectStor
 		slog.Debug("substrate: object store not ready", "reason", reason)
 		return requeueWait, nil
 	}
+	var registryErr error
 	// Keep the inert deny identity in the credential store forever so the
 	// identity list can never go empty (empty = anonymous S3).
 	if c.deps.Seaweed != nil {
@@ -345,17 +346,26 @@ func (c *Controller) ensureObjectStore(ctx context.Context, row store.ObjectStor
 		if err := c.ensurePlatformIdentity(ctx); err != nil {
 			return 0, err
 		}
+		if c.cfg.RegistryS3 {
+			pending, err := c.ensureRegistryStorage(ctx)
+			if err != nil {
+				registryErr = fmt.Errorf("substrate: registry S3: %w", err)
+			}
+			if pending {
+				legacyWait = requeueWait
+			}
+		}
 	}
 	// Last: the shell lock this takes can wait behind the master's
 	// maintenance script, and a replication hiccup must never hold up the
 	// identities bucket provisioning depends on.
 	if c.cfg.Managed {
 		if err := c.reconcileReplication(ctx, row); err != nil {
-			return 0, err
+			return 0, errors.Join(registryErr, err)
 		}
 	}
 	// A retired edge still waiting on its consumers brings the pass back.
-	return legacyWait, nil
+	return legacyWait, registryErr
 }
 
 // pointFilerTarget points the admin channel at the filer pods of the
@@ -473,6 +483,7 @@ func (c *Controller) ensureS3Access(ctx context.Context, storeID uuid.UUID) erro
 	if err != nil {
 		return err
 	}
+	peers.Registry = c.cfg.RegistryS3
 	policy := seaweed.RenderS3AccessPolicy(Namespace, peers)
 	if _, err := c.deps.Cluster.ApplyAs(ctx, policy, kube.FieldManagerPlatform, false); err != nil {
 		return fmt.Errorf("substrate: ensure S3 access policy: %w", err)
@@ -568,12 +579,17 @@ func (c *Controller) ensurePlatformIdentity(ctx context.Context) error {
 func (c *Controller) ensureKeypairSecret(ctx context.Context, name string, labels map[string]string) (string, string, error) {
 	existing, err := c.deps.Cluster.GetSecret(ctx, Namespace, name)
 	if err == nil {
-		return string(existing.Data["access_key"]), string(existing.Data["secret_key"]), nil
+		return string(existing.Data[credentialAccessKey]), string(existing.Data[credentialSecretKey]), nil
 	}
 	if !apierrors.IsNotFound(err) {
 		return "", "", fmt.Errorf("substrate: read %s: %w", name, err)
 	}
+	return c.createKeypairSecret(ctx, name, labels, make(map[string]string))
+}
+
+func (c *Controller) createKeypairSecret(ctx context.Context, name string, labels, data map[string]string) (string, string, error) {
 	accessKey, secretKey := seaweed.GenerateAccessKey(), seaweed.GenerateSecretKey()
+	data[credentialAccessKey], data[credentialSecretKey] = accessKey, secretKey
 	secret := &corev1.Secret{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -581,11 +597,8 @@ func (c *Controller) ensureKeypairSecret(ctx context.Context, name string, label
 			Namespace: Namespace,
 			Labels:    labels,
 		},
-		Type: corev1.SecretTypeOpaque,
-		StringData: map[string]string{
-			"access_key": accessKey,
-			"secret_key": secretKey,
-		},
+		Type:       corev1.SecretTypeOpaque,
+		StringData: data,
 	}
 	if _, err := c.deps.Cluster.ApplyAs(ctx, secret, kube.FieldManagerPlatform, false); err != nil {
 		return "", "", fmt.Errorf("substrate: apply %s: %w", name, err)
@@ -641,6 +654,9 @@ func workloadReadyCount(object map[string]any) int64 {
 // (production hostPath data) stay on disk by doctrine, the dev PVC is
 // deleted with the store.
 func (c *Controller) releaseObjectStore(ctx context.Context, row store.ObjectStore) error {
+	if c.cfg.RegistryS3 {
+		return errors.New("cannot release object storage while the managed registry uses it")
+	}
 	refs := []kube.ObjectRef{
 		{GVK: schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "StatefulSet"}, Namespace: Namespace, Name: seaweed.MasterService},
 		{GVK: schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "DaemonSet"}, Namespace: Namespace, Name: seaweed.VolumeApp},

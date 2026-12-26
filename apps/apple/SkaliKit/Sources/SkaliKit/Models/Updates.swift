@@ -52,8 +52,12 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
             public let total: Int
             public let percent: Int
             public let phase: String
+            public let stage: String?
+            public let activity: String?
 
-            public init(done: Int, total: Int, percent: Int, phase: String) {
+            public init(done: Int, total: Int, percent: Int, phase: String, stage: String? = nil, activity: String? = nil) {
+                self.stage = stage
+                self.activity = activity
                 self.done = done
                 self.total = total
                 self.percent = percent
@@ -61,6 +65,13 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
             }
         }
 
+        public struct Approval: Codable, Hashable, Sendable {
+            public let title: String
+            public let detail: String
+            public let token: String
+        }
+
+        public let approval: Approval?
         public let state: State
         public let convergedVersion: String?
         public let targetVersion: String?
@@ -70,13 +81,14 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
 
         public init(
             state: State, convergedVersion: String? = nil, targetVersion: String? = nil,
-            action: Action = .none, detail: String? = nil,
+            action: Action = .none, detail: String? = nil, approval: Approval? = nil,
             progress: Progress = Progress(done: 0, total: 0, percent: 0, phase: "Preparing")
         ) {
             self.state = state
             self.convergedVersion = convergedVersion
             self.targetVersion = targetVersion
             self.action = action
+            self.approval = approval
             self.detail = detail
             self.progress = progress
         }
@@ -109,13 +121,23 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
     /// The running update, or the last one.
     public let operation: UpdateOperation?
     public let lastSuccessful: UpdateOperation?
+    public let registryCleanup: RegistryCleanup?
+
+    public struct RegistryCleanup: Codable, Hashable, Sendable {
+        public let state: String
+        public let node: String
+        public let detail: String
+        public let scheduledAt: Date?
+        public let retiredAt: Date?
+    }
 
     public init(
         installed: Installed, summary: Summary, channel: ReleaseChannel, autoUpdate: Bool,
         lastCheckedAt: Date? = nil, lastError: String? = nil, lastErrorKind: String? = nil,
         latest: Release? = nil, updateAvailable: Bool = false, managed: Bool = true,
         manageable: Bool = true, reason: String? = nil, nodes: [UpdateNode] = [],
-        operation: UpdateOperation? = nil, lastSuccessful: UpdateOperation? = nil
+        operation: UpdateOperation? = nil, lastSuccessful: UpdateOperation? = nil,
+        registryCleanup: RegistryCleanup? = nil
     ) {
         self.installed = installed
         self.summary = summary
@@ -132,6 +154,7 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
         self.nodes = nodes
         self.operation = operation
         self.lastSuccessful = lastSuccessful
+        self.registryCleanup = registryCleanup
     }
 
     public init(from decoder: any Decoder) throws {
@@ -151,6 +174,7 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
         reason = try container.decodeIfPresent(String.self, forKey: .reason)
         nodes = try container.decodeIfPresent([UpdateNode].self, forKey: .nodes) ?? []
         operation = try container.decodeIfPresent(UpdateOperation.self, forKey: .operation)
+        registryCleanup = try container.decodeIfPresent(RegistryCleanup.self, forKey: .registryCleanup)
         lastSuccessful = try container.decodeIfPresent(UpdateOperation.self, forKey: .lastSuccessful)
     }
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/installer"
 )
 
@@ -178,6 +180,9 @@ func (h *installerHarness) writeFixture(name, content string) string {
 }
 
 func TestClusterEndToEnd(t *testing.T) {
+	mode := os.Getenv("SKALI_TEST_REGISTRY_STORAGE")
+	require.Contains(t, []string{"", "s3", "migrate"}, mode)
+	migrate := mode == "migrate"
 	h := newInstallerHarness(t)
 
 	// Cross-compile two builds for the VM's architecture: build A
@@ -200,23 +205,41 @@ func TestClusterEndToEnd(t *testing.T) {
 	buildHostd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+vmGoArch, "CGO_ENABLED=0")
 	hostdOut, hostdErr := buildHostd.CombinedOutput()
 	require.NoError(t, hostdErr, "cross-compile hostd: %s", hostdOut)
-	h.copyIn(hostdBinary, "/tmp/skali-hostd")
 	h.copyInTo(e2eAgentVM, hostdBinary, "/tmp/skali-hostd")
-	h.vmOK("sudo", "install", "-D", "-m", "0755", "/tmp/skali-hostd",
-		installer.HostdBinaryPath)
 	h.vmOKOn(e2eAgentVM, "sudo", "install", "-D", "-m", "0755", "/tmp/skali-hostd",
 		installer.HostdBinaryPath)
+	installHostd := func(binary string) {
+		t.Helper()
+		h.copyIn(binary, "/tmp/skali-hostd")
+		h.vmOK("sudo", "install", "-D", "-m", "0755", "/tmp/skali-hostd", installer.HostdBinaryPath)
+	}
 
-	binaryA := filepath.Join(t.TempDir(), "skali-a")
+	buildDir := t.TempDir()
 	buildA := exec.Command("go", "build", "-ldflags",
 		"-X github.com/Hinkolas/skali/internal/version.Version=v0.0.0-e2e-a"+
 			" -X github.com/Hinkolas/skali/internal/installer.K3sVersion="+e2eOlderK3s,
-		"-o", binaryA, "./cmd/skali")
+		"-o", buildDir, "./cmd/skali")
 	buildA.Dir = h.repoRoot
+	if migrate {
+		// Only the old installer can create a managed filesystem registry.
+		archive := filepath.Join(t.TempDir(), "legacy.tar")
+		// Its coordinator must also render that release's bundle during init.
+		buildA.Args = append(buildA.Args, "./cmd/skali-hostd")
+		buildA.Dir = t.TempDir()
+		log, code := h.hostCommand("git", "archive", "--format=tar", "-o", archive, "v0.1.4")
+		require.Equal(t, 0, code, log)
+		log, code = h.hostCommand("tar", "-xf", archive, "-C", buildA.Dir)
+		require.Equal(t, 0, code, log)
+	}
 	buildA.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+vmGoArch, "CGO_ENABLED=0")
 	outA, errA := buildA.CombinedOutput()
 	require.NoError(t, errA, "cross-compile older build: %s", outA)
-	h.copyIn(binaryA, "/tmp/skali-a")
+	h.copyIn(filepath.Join(buildDir, "skali"), "/tmp/skali-a")
+	if migrate {
+		installHostd(filepath.Join(buildDir, "skali-hostd"))
+	} else {
+		installHostd(hostdBinary)
+	}
 
 	// Fresh detection before anything is installed.
 	statusOut, code := h.vm("sudo", "/tmp/skali-a", "cluster", "status")
@@ -285,6 +308,13 @@ skalid:
 	require.Contains(t, initOut, "Import image skalid:dev")
 	require.Contains(t, initOut, "https://skali.e2e.test/api")
 	require.Contains(t, initOut, "https://registry.skali.e2e.test")
+	checkStorage := func() {
+		t.Helper()
+		pvc := h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "--ignore-not-found", "-o", "name")
+		require.Empty(t, strings.TrimSpace(pvc))
+		h.vmOK("sudo", "grep", "-q", "^registryBackend: s3", "/var/lib/skali/installation.yaml")
+		h.vmOK("sudo", "k3s", "kubectl", "get", "secret", "skali-registry-s3", "-n", "skali-system", "-o", "name")
+	}
 
 	// The control plane answers through the service proxy and the
 	// in-cluster record exists.
@@ -321,6 +351,65 @@ skalid:
 	require.Contains(t, statusOut, "Skali server")
 	require.Contains(t, statusOut, "database healthy")
 	require.Contains(t, statusOut, "skalid healthy")
+
+	skalidIP := strings.TrimSpace(h.vmOK("sudo", "k3s", "kubectl", "get", "svc",
+		"-n", "skali-system", "skalid", "-o", "jsonpath={.spec.clusterIP}"))
+	mintUserToken := func(scope string) string {
+		t.Helper()
+		// Login exercises skalid's /api-prefixed surface exactly as the edge
+		// forwards it (the websecure router keeps the path; plain HTTP only
+		// redirects now); the token mint below stays on the ClusterIP root,
+		// proving root paths still work exactly as the registry-domain route
+		// delivers them to the realm.
+		loginJSON := h.vmOK("curl", "-s", "-X", "POST",
+			"-H", "Content-Type: application/json",
+			"-d", `{"email":"admin@skali.e2e.test","password":"e2e-admin-password"}`,
+			"http://"+skalidIP+"/api/v1/auth/login")
+		var login struct {
+			Session struct {
+				Token string `json:"token"`
+			} `json:"session"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(loginJSON), &login), loginJSON)
+		require.NotEmpty(t, login.Session.Token, loginJSON)
+
+		mintJSON := h.vmOK("curl", "-s", "-u", "admin@skali.e2e.test:"+login.Session.Token,
+			"http://"+skalidIP+"/token?service=skali-registry&scope="+scope)
+		var minted struct {
+			Token string `json:"token"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(mintJSON), &minted), mintJSON)
+		require.NotEmpty(t, minted.Token, mintJSON)
+		return minted.Token
+	}
+	if migrate {
+		// The tar-based upgrade below cannot perform coordinated migrations.
+		legacyOut, code := h.vm("sudo", "/tmp/skali", "cluster", "upgrade", "--yes",
+			"--image-tar", "/tmp/skalid-dev.tar")
+		require.NotEqual(t, 0, code, legacyOut)
+		require.Contains(t, legacyOut, "requires migration to S3")
+		installHostd(hostdBinary)
+		h.vmOK("sudo", "systemctl", "restart", installer.HostdCoordinatorUnit, installer.HostdAgentUnit)
+		require.Eventually(t, func() bool {
+			raw, code := h.vm("sudo", "k3s", "kubectl", "get", "configmap", clusterstate.StateName,
+				"-n", clusterstate.Namespace, "-o", `jsonpath={.data.updates\.json}`)
+			var journal clusterstate.UpdateJournal
+			if code != 0 || json.Unmarshal([]byte(raw), &journal) != nil {
+				return false
+			}
+			for _, report := range journal.Coordinators {
+				if report.RegistryMigration {
+					return true
+				}
+			}
+			return false
+		}, time.Minute, 2*time.Second)
+		h.migrateRegistry(mintUserToken("repository:cache/docker.io/library/alpine:push,pull"))
+	} else {
+		require.Contains(t, initOut, "internal S3")
+		require.Contains(t, initOut, "one storage node")
+	}
+	checkStorage()
 
 	// Upgrade phase: the current build takes over the installation build A
 	// created, moving k3s to the current pin and re-converging the bundle
@@ -360,6 +449,7 @@ skalid:
 	require.Contains(t, upgradeOut, "v0.0.0-e2e-a -> v0.0.0-dev")
 	require.Contains(t, upgradeOut, "node registry credential missing")
 	require.Contains(t, upgradeOut, "Mint registry pull credential")
+	checkStorage()
 	require.Contains(t, upgradeOut, "Upgrade k3s to "+installer.K3sVersion)
 	require.Contains(t, upgradeOut, "upgrade complete:")
 
@@ -403,35 +493,6 @@ skalid:
 	require.Contains(t, challenge, `realm="https://registry.skali.e2e.test/token"`)
 	require.Contains(t, challenge, `service="skali-registry"`)
 
-	skalidIP := strings.TrimSpace(h.vmOK("sudo", "k3s", "kubectl", "get", "svc",
-		"-n", "skali-system", "skalid", "-o", "jsonpath={.spec.clusterIP}"))
-	// Login exercises skalid's /api-prefixed surface exactly as the edge
-	// forwards it (the websecure router keeps the path; plain HTTP only
-	// redirects now); the token mint below stays on the ClusterIP root,
-	// proving root paths still work exactly as the registry-domain route
-	// delivers them to the realm.
-	loginJSON := h.vmOK("curl", "-s", "-X", "POST",
-		"-H", "Content-Type: application/json",
-		"-d", `{"email":"admin@skali.e2e.test","password":"e2e-admin-password"}`,
-		"http://"+skalidIP+"/api/v1/auth/login")
-	var login struct {
-		Session struct {
-			Token string `json:"token"`
-		} `json:"session"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(loginJSON), &login), loginJSON)
-	require.NotEmpty(t, login.Session.Token, loginJSON)
-
-	mintUserToken := func(scope string) string {
-		mintJSON := h.vmOK("curl", "-s", "-u", "admin@skali.e2e.test:"+login.Session.Token,
-			"http://"+skalidIP+"/token?service=skali-registry&scope="+scope)
-		var minted struct {
-			Token string `json:"token"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(mintJSON), &minted), mintJSON)
-		require.NotEmpty(t, minted.Token, mintJSON)
-		return minted.Token
-	}
 	registryStatus := func(token, method, path string) string {
 		args := []string{"curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-X", method}
 		if token != "" {
@@ -471,6 +532,8 @@ skalid:
 	require.Equal(t, "404", registryStatus(nodeMinted.Token, "GET", "/v2/cache/docker.io/library/alpine/manifests/latest"),
 		"a pull-scoped node token must pass authorization and hit the absent manifest")
 
+	h.pushRegistryBlob(pushToken)
+
 	// Join phases: the second VM first enrolls as an additional SERVER
 	// (etcd pair), is asserted and removed again (exercising drain, the
 	// self node delete, and etcd member removal 2 -> 1), then re-enrolls
@@ -492,6 +555,19 @@ skalid:
 	require.Equal(t, 0, code, agentStatus)
 	require.Contains(t, agentStatus, "fresh")
 
+	// Exercise a registry-only host first, then one sharing database duties.
+	serverCapability, agentCapabilities := "registry", "database,registry"
+	checkRegistryPods := func(want int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			names, code := h.vm("sudo", "k3s", "kubectl", "get", "pods", "-n", "skali-system",
+				"-l", "app.kubernetes.io/name=skali-registry", "-o", "jsonpath={.items[*].spec.nodeName}")
+			hosts := strings.Fields(names)
+			return code == 0 && len(hosts) == want && (want == 1 || hosts[0] != hosts[1])
+		}, time.Minute, 2*time.Second)
+		checkStorage()
+	}
+
 	// Server enrollment uses a one-time invitation. It carries coordinator
 	// discovery hints but no k3s credential; the coordinator verifies the
 	// role and capabilities.
@@ -510,7 +586,7 @@ skalid:
 	// same token can immediately be retried with the right endpoint.
 	wrongJoinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", "https://127.0.0.1:6444", "--token-file", serverTokenFile,
-		"--role", "server", "--capabilities", "application", "--cluster", "e2e",
+		"--role", "server", "--capabilities", serverCapability, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.NotEqual(t, 0, code, wrongJoinOut)
 	require.Contains(t, wrongJoinOut, "refused the connection")
@@ -522,7 +598,7 @@ skalid:
 
 	serverJoinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", serverTokenFile,
-		"--role", "server", "--capabilities", "application", "--cluster", "e2e",
+		"--role", "server", "--capabilities", serverCapability, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.Equal(t, 0, code, serverJoinOut)
 	require.Contains(t, serverJoinOut, "pending cluster apply")
@@ -543,7 +619,8 @@ skalid:
 		"-o", "jsonpath={.metadata.labels}")
 	require.Contains(t, secondLabels, "node-role.kubernetes.io/control-plane")
 	require.Contains(t, secondLabels, "node-role.kubernetes.io/etcd")
-	require.Contains(t, secondLabels, "skali.dev/capability-application")
+	require.Contains(t, secondLabels, "skali.dev/capability-"+serverCapability)
+	checkRegistryPods(2)
 
 	statusOut, code = h.vm("sudo", "/tmp/skali", "cluster", "status")
 	require.Equal(t, 0, code, statusOut)
@@ -570,6 +647,7 @@ skalid:
 		"--yes", "--wait")
 	require.Equal(t, 0, code, serverLeave)
 	require.Contains(t, serverLeave, "cluster converged")
+	checkRegistryPods(1)
 	_, code = h.vmOn(e2eAgentVM, "test", "-e", "/usr/local/bin/k3s")
 	require.NotEqual(t, 0, code, "k3s must be gone from the leaving server VM")
 	remainingNodes := strings.TrimSpace(h.vmOK("sh", "-c",
@@ -579,14 +657,14 @@ skalid:
 	require.Equal(t, 0, code, statusOut)
 	require.Contains(t, statusOut, "skalid healthy")
 
-	// The leaver's final cleanup runs via a transient unit two seconds
-	// after the acknowledgment, so wait for the host state and the hostd
-	// binary to be gone before re-enrolling the freshly cleaned host.
+	// The transient cleanup timer is due after two seconds, but systemd
+	// can coalesce timers for up to another minute. Wait for host state and the
+	// hostd binary to disappear before re-enrolling the same host.
 	require.Eventually(t, func() bool {
 		_, stateCode := h.vmOn(e2eAgentVM, "sudo", "test", "-e", installer.StateDir)
 		_, binCode := h.vmOn(e2eAgentVM, "test", "-e", installer.HostdBinaryPath)
 		return stateCode != 0 && binCode != 0
-	}, 30*time.Second, 2*time.Second,
+	}, 90*time.Second, 2*time.Second,
 		"the removed node's self-cleanup must leave the host fresh")
 	h.vmOKOn(e2eAgentVM, "sudo", "install", "-D", "-m", "0755", "/tmp/skali-hostd",
 		installer.HostdBinaryPath)
@@ -602,7 +680,7 @@ skalid:
 
 	joinOut, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", tokenFile,
-		"--role", "agent", "--capabilities", "database", "--cluster", "e2e",
+		"--role", "agent", "--capabilities", agentCapabilities, "--cluster", "e2e",
 		"--node-ip", agentIP)
 	require.Equal(t, 0, code, joinOut)
 	require.Contains(t, joinOut, "pending cluster apply")
@@ -612,6 +690,7 @@ skalid:
 	agentApply, code := h.vm("sudo", "/tmp/skali", "cluster", "apply",
 		"--yes", "--wait")
 	require.Equal(t, 0, code, agentApply)
+	checkRegistryPods(2)
 
 	agentRecord := h.vmOKOn(e2eAgentVM, "sudo", "cat", "/var/lib/skali/installation.yaml")
 	require.Contains(t, agentRecord, "role: agent")
@@ -647,13 +726,22 @@ skalid:
 	require.Contains(t, diagnoseOut, "k3s service: active")
 	require.Contains(t, diagnoseOut, "kubernetes api: reachable")
 	require.Contains(t, diagnoseOut, "nodes: 2/2 ready")
+	require.Contains(t, diagnoseOut, "registry storage: internal S3, authenticated listing succeeded")
+	require.Contains(t, diagnoseOut, "2/2 replicas ready on ")
+	require.Contains(t, diagnoseOut, agentName)
+	require.Contains(t, diagnoseOut, "skali-registry bucket, ")
+	require.Contains(t, diagnoseOut, " live, ")
+	require.Contains(t, diagnoseOut, "replication 000, single copy")
+	require.Contains(t, diagnoseOut, "slots free, room for")
+	require.Contains(t, diagnoseOut, "filer listing succeeded")
+	require.Contains(t, diagnoseOut, "PostgreSQL pg")
 	require.Contains(t, statusOut, "v0.0.0-dev (current)",
 		"the topology apply must restamp the bundle hash")
 
 	// A repeat join with the same identity is a successful no-op.
 	repeatJoin, code := h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "join",
 		"--server", serverIP, "--token-file", tokenFile,
-		"--role", "agent", "--capabilities", "database", "--cluster", "e2e")
+		"--role", "agent", "--capabilities", agentCapabilities, "--cluster", "e2e")
 	require.Equal(t, 0, code, repeatJoin)
 
 	// The agent host reports itself from local state without requiring the
@@ -670,6 +758,7 @@ skalid:
 	agentUninstall, code := h.vm("sudo", "/tmp/skali", "cluster", "apply",
 		"--yes", "--wait")
 	require.Equal(t, 0, code, agentUninstall)
+	checkRegistryPods(1)
 	_, code = h.vmOn(e2eAgentVM, "test", "-e", "/usr/local/bin/k3s")
 	require.NotEqual(t, 0, code, "k3s must be gone from the agent VM")
 	agentStatus, code = h.vmOn(e2eAgentVM, "sudo", "/tmp/skali", "cluster", "status")
@@ -694,6 +783,7 @@ skalid:
 	repairOut, code := h.vm("sudo", "/tmp/skali", "cluster", "repair", "--yes")
 	require.Equal(t, 0, code, repairOut)
 	require.Contains(t, repairOut, "Restart k3s")
+	require.Contains(t, repairOut, "authenticated listing succeeded")
 
 	diagnoseOut, code = h.vm("sudo", "/tmp/skali", "cluster", "diagnose")
 	require.Equal(t, 0, code, diagnoseOut)
@@ -738,4 +828,85 @@ skalid:
 	statusOut, code = h.vm("sudo", "/tmp/skali", "cluster", "status")
 	require.Equal(t, 0, code, statusOut)
 	require.Contains(t, statusOut, "fresh")
+}
+
+// A small manifest can fit entirely in filer metadata. Write a larger
+// blob so that the diagnostic has a real registry volume to measure.
+func (h *installerHarness) pushRegistryBlob(token string) {
+	t := h.t
+	t.Helper()
+	const registry = "http://127.0.0.1:30500"
+	data := strings.Repeat("skali", 256<<10)
+	file := h.writeFixture("registry-blob", data)
+	auth := "Authorization: Bearer " + token
+	headers, code := h.vm("curl", "-fsSi", "-H", auth, "-X", "POST", registry+"/v2/cache/docker.io/library/alpine/blobs/uploads/")
+	require.Equal(t, 0, code, headers)
+	location := regexp.MustCompile(`(?im)^location: (\S+)`).FindStringSubmatch(headers)
+	require.Len(t, location, 2)
+	upload := strings.TrimPrefix(location[1], registry)
+	require.True(t, strings.HasPrefix(upload, "/v2/"))
+	out, code := h.vm("curl", "-fsS", "-X", "PUT", "-H", auth, "-H", "Content-Type: application/octet-stream",
+		"--data-binary", "@"+file, registry+upload+fmt.Sprintf("&digest=sha256:%x", sha256.Sum256([]byte(data))))
+	require.Equal(t, 0, code, out)
+}
+
+// migrateRegistry exercises a real cached manifest and a digest-only pull
+// using the same node credential and Traefik routes as the installed CLI.
+func (h *installerHarness) migrateRegistry(token string) {
+	t := h.t
+	t.Helper()
+	const base = "http://127.0.0.1:30500/v2/cache/docker.io/library/alpine"
+	curl := func(args ...string) string {
+		t.Helper()
+		out, code := h.vm(append([]string{"curl", "-fsS", "-H", "Authorization: Bearer " + token}, args...)...)
+		require.Equal(t, 0, code, out)
+		return out
+	}
+	uid := func() string {
+		return h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "-o", "jsonpath={.metadata.uid}")
+	}
+	before := uid()
+	require.NotEmpty(t, before)
+	const config = `{"architecture":"arm64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`
+	hash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(config)))
+	headers := curl("-i", "-X", "POST", base+"/blobs/uploads/")
+	location := regexp.MustCompile(`(?im)^location: (\S+)`).FindStringSubmatch(headers)
+	require.Len(t, location, 2)
+	curl("-X", "PUT", "-H", "Content-Type: application/octet-stream", "--data", config, location[1]+"&digest="+hash)
+	const mime = "application/vnd.oci.image.manifest.v1+json"
+	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","size":%d,"digest":%q},"layers":[]}`, mime, len(config), hash)
+	curl("-X", "PUT", "-H", "Content-Type: "+mime, "--data", manifest, base+"/manifests/migrated")
+	// Scope the test DNS and trust anchor to the migrating process. No
+	// changes to the host's resolver or system trust store.
+	script := `set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$d/key" -out "$d/crt" -subj '/CN=registry.skali.e2e.test' -addext 'subjectAltName=DNS:registry.skali.e2e.test' 2>/dev/null
+k3s kubectl create secret tls skali-registry-tls -n skali-system --cert="$d/crt" --key="$d/key"
+cp /etc/hosts "$d/hosts"
+echo "$(k3s kubectl get svc traefik -n kube-system -o jsonpath='{.spec.clusterIP}') registry.skali.e2e.test" >>"$d/hosts"
+mount --bind "$d/hosts" /etc/hosts
+export SSL_CERT_FILE="$d/crt"
+/tmp/skali cluster migrate-registry --yes`
+	out := h.vmOK("sudo", "unshare", "-m", "--", "sh", "-c", script)
+	require.Contains(t, out, "Registry migration complete")
+	require.Equal(t, before, uid())
+	require.Equal(t, config, curl(base+"/blobs/"+hash))
+	require.Equal(t, manifest, curl("-H", "Accept: "+mime, base+fmt.Sprintf("/manifests/sha256:%x", sha256.Sum256([]byte(manifest)))))
+	_, code := h.vm("sudo", "/tmp/skali", "cluster", "migrate-registry", "--abort", "--yes")
+	require.NotEqual(t, 0, code)
+	journal := func() clusterstate.RegistryMigration {
+		var m clusterstate.RegistryMigration
+		raw := h.vmOK("sudo", "k3s", "kubectl", "get", "configmap", clusterstate.StateName, "-n", clusterstate.Namespace, "-o", `jsonpath={.data.registry-migration\.json}`)
+		require.NoError(t, json.Unmarshal([]byte(raw), &m))
+		return m
+	}
+	require.True(t, journal().RetireAfter.After(time.Now().Add(23*time.Hour)))
+	path := clusterstate.RegistrySourcePath(strings.TrimSpace(before))
+	require.NotEmpty(t, path)
+	h.vmOK("sudo", "test", "-d", path)
+	h.vmOK("sudo", "/tmp/skali", "cluster", "migrate-registry", "--retire-source", "--yes")
+	require.Eventually(t, func() bool { return journal().Phase == clusterstate.RegistryRetired }, 2*time.Minute, 3*time.Second)
+	h.vmOK("sudo", "test", "!", "-e", path)
+	require.Equal(t, config, curl(base+"/blobs/"+hash))
 }

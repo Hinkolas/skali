@@ -60,6 +60,7 @@ func TestLiveBucketContracts(t *testing.T) {
 		{"Permissions", runBucketPermissions},
 		{"CORSAndUploads", runBucketCORSAndUploads},
 		{"Quota", runBucketQuota},
+		{"RegistryS3", runRegistryS3},
 		{"RestoreFence", runBucketRestoreFence},
 		{"CredentialRotation", runBucketCredentialRotation},
 		{"DestructiveRemoval", runBucketDestructiveRemoval},

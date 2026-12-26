@@ -67,12 +67,15 @@ const (
 // immutable once created; the three revision references are advanced with a
 // Kubernetes resource-version compare-and-swap by Store.Update.
 type State struct {
-	// Release observations live in a separate ConfigMap data entry. Older
+	// Release and registry journals use separate ConfigMap entries. Older
 	// coordinators rewrite state.json and would drop unfamiliar JSON fields.
-	Updates  UpdateJournal `json:"-"`
-	Version  int           `json:"version"`
-	Cluster  string        `json:"cluster"`
-	Sequence int64         `json:"sequence"`
+	MigrationApproval string            `json:"-"`
+	RegistryMigration RegistryMigration `json:"-"`
+	ReleaseWork       ReleaseWork       `json:"-"`
+	Updates           UpdateJournal     `json:"-"`
+	Version           int               `json:"version"`
+	Cluster           string            `json:"cluster"`
+	Sequence          int64             `json:"sequence"`
 
 	ConvergedRevision    string `json:"convergedRevision"`
 	TargetRevision       string `json:"targetRevision,omitempty"`
@@ -91,8 +94,9 @@ type State struct {
 }
 
 type PlatformState struct {
-	Enabled      bool   `json:"enabled"`
-	RegistryNode string `json:"registryNode,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	RegistryBackend string `json:"registryBackend,omitempty"`
+	RegistryNode    string `json:"registryNode,omitempty"`
 	// Version is the released skali version the platform runs: the hostd
 	// binary on every node, that binary's k3s pin, and the skalid and web
 	// images the bundle deploys. Empty on clusters initialized by a dev
@@ -144,14 +148,17 @@ type Node struct {
 }
 
 type Operation struct {
-	ID                 string              `json:"id"`
-	FromRevision       string              `json:"fromRevision"`
-	TargetRevision     string              `json:"targetRevision"`
-	Phase              string              `json:"phase"`
-	RebalanceWorkloads bool                `json:"rebalanceWorkloads,omitempty"`
-	EtcdSnapshot       string              `json:"etcdSnapshot,omitempty"`
-	TopologyActivated  bool                `json:"topologyActivated,omitempty"`
-	NodeSteps          map[string]NodeStep `json:"nodeSteps,omitempty"`
+	AwaitingRegistryApproval bool                `json:"awaitingRegistryApproval,omitempty"`
+	ID                       string              `json:"id"`
+	FromRevision             string              `json:"fromRevision"`
+	TargetRevision           string              `json:"targetRevision"`
+	Phase                    string              `json:"phase"`
+	RebalanceWorkloads       bool                `json:"rebalanceWorkloads,omitempty"`
+	EtcdSnapshot             string              `json:"etcdSnapshot,omitempty"`
+	TopologyActivated        bool                `json:"topologyActivated,omitempty"`
+	NodeSteps                map[string]NodeStep `json:"nodeSteps,omitempty"`
+	FailedPhase              string              `json:"failedPhase,omitempty"`
+	Activity                 string              `json:"activity,omitempty"`
 	// UpgradePreflight records that the leader checked the target release
 	// against every node once (the k3s move it implies, its published
 	// assets) before the first upgrade action was handed out, so a
@@ -243,6 +250,13 @@ func (s *State) revision(id, kind string) (Revision, error) {
 // candidate created during an in-flight apply is based on the target, so new
 // changes never discard work already authorized by the operator.
 func (s *State) EditCandidate(now time.Time, edit func(nodes map[string]RevisionNode, platform *PlatformState) error) (Revision, error) {
+	if err := s.CheckRegistryIdle(); err != nil {
+		return Revision{}, err
+	}
+	return s.editCandidate(now, edit)
+}
+
+func (s *State) editCandidate(now time.Time, edit func(nodes map[string]RevisionNode, platform *PlatformState) error) (Revision, error) {
 	baseID := s.CandidateRevision
 	if s.TargetRevision != "" && baseID == s.ConvergedRevision {
 		baseID = s.TargetRevision
@@ -367,6 +381,17 @@ func validateRevision(nodes map[string]RevisionNode, platform PlatformState) err
 	}
 	if platform.Version != "" && !version.IsRelease(platform.Version) {
 		return fmt.Errorf("platform version %q is not a tagged release", platform.Version)
+	}
+	if err := layout.ValidateRegistryBackend(platform.RegistryBackend); err != nil {
+		return err
+	}
+	if platform.RegistryBackend == layout.RegistryS3 {
+		if platform.RegistryNode != "" {
+			return errors.New("S3 registry cannot have a local data node")
+		}
+		if !capable[layout.CapabilityObjectStorage] {
+			return errors.New("S3 registry requires an object-storage node")
+		}
 	}
 	if platform.RegistryNode != "" {
 		node, ok := nodes[platform.RegistryNode]

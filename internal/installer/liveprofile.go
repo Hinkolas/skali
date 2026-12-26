@@ -107,12 +107,17 @@ func LiveProfile(ctx context.Context, client *kube.Client, runner host.Runner, r
 			Capabilities:            layout.UnionCapabilities(live.Nodes),
 			DatabaseTier:            topology.DatabaseTier,
 			DatabaseStorage:         DefaultDatabaseStorage,
-			RegistryStorage:         DefaultRegistryStorage,
+			RegistryBackend:         record.RegistryBackend,
+			RegistryMigrationID:     record.RegistryMigrationID,
+			RegistryHosts:           live.RegistryHosts(record.RegistryBackend),
 			RegistryNode:            record.RegistryNode,
 			PlatformPreference:      record.PlatformPreference,
 			ProxyProtocolTrustedIPs: record.Edge.ProxyProtocolTrustedIPs(),
 			InstallationRecord:      canonical,
 		},
+	}
+	if record.RegistryBackend != layout.RegistryS3 {
+		profile.Production.RegistryStorage = DefaultRegistryStorage
 	}
 	return profile, live, nil
 }

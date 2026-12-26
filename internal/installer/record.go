@@ -14,6 +14,7 @@ import (
 	"github.com/Hinkolas/skali/internal/bundle"
 	"github.com/Hinkolas/skali/internal/installer/host"
 	"github.com/Hinkolas/skali/internal/kube"
+	"github.com/Hinkolas/skali/internal/layout"
 )
 
 // ErrNoRecord reports an absent installation record.
@@ -53,6 +54,9 @@ type Record struct {
 	// empty until known.
 	Endpoints *Endpoints `yaml:"endpoints,omitempty"`
 	TLS       *TLSConfig `yaml:"tls,omitempty"`
+	// On initialized legacy records an omitted backend identifies the filesystem migration source.
+	RegistryBackend     string `yaml:"registryBackend,omitempty"`
+	RegistryMigrationID string `yaml:"registryMigrationId,omitempty"`
 	// RegistryNode pins the installer-owned local registry volume to the
 	// hostname selected by the first reconciled initialization. Legacy
 	// records omit it and retain capability-only scheduling.
@@ -356,38 +360,42 @@ func (r *Record) CanonicalYAML() (string, error) {
 		return "", err
 	}
 	type canonicalRecord struct {
-		Version            string      `yaml:"version"`
-		InstallationID     string      `yaml:"installationId"`
-		Provider           string      `yaml:"provider"`
-		Cluster            string      `yaml:"cluster"`
-		Ownership          string      `yaml:"ownership"`
-		Management         string      `yaml:"management,omitempty"`
-		Node               NodeRecord  `yaml:"node"`
-		Join               *JoinRecord `yaml:"join,omitempty"`
-		Endpoints          *Endpoints  `yaml:"endpoints,omitempty"`
-		TLS                *TLSConfig  `yaml:"tls,omitempty"`
-		RegistryNode       string      `yaml:"registryNode,omitempty"`
-		StorageDriver      string      `yaml:"storageDriver,omitempty"`
-		PlatformPreference []string    `yaml:"platformPreference,omitempty"`
-		Edge               *EdgeConfig `yaml:"edge,omitempty"`
-		Versions           Versions    `yaml:"versions"`
+		Version             string      `yaml:"version"`
+		InstallationID      string      `yaml:"installationId"`
+		Provider            string      `yaml:"provider"`
+		Cluster             string      `yaml:"cluster"`
+		Ownership           string      `yaml:"ownership"`
+		Management          string      `yaml:"management,omitempty"`
+		Node                NodeRecord  `yaml:"node"`
+		Join                *JoinRecord `yaml:"join,omitempty"`
+		Endpoints           *Endpoints  `yaml:"endpoints,omitempty"`
+		TLS                 *TLSConfig  `yaml:"tls,omitempty"`
+		RegistryBackend     string      `yaml:"registryBackend,omitempty"`
+		RegistryMigrationID string      `yaml:"registryMigrationId,omitempty"`
+		RegistryNode        string      `yaml:"registryNode,omitempty"`
+		StorageDriver       string      `yaml:"storageDriver,omitempty"`
+		PlatformPreference  []string    `yaml:"platformPreference,omitempty"`
+		Edge                *EdgeConfig `yaml:"edge,omitempty"`
+		Versions            Versions    `yaml:"versions"`
 	}
 	data, err := yaml.Marshal(canonicalRecord{
-		Version:            r.Version,
-		InstallationID:     r.InstallationID,
-		Provider:           r.Provider,
-		Cluster:            r.Cluster,
-		Ownership:          r.Ownership,
-		Management:         r.Management,
-		Node:               r.Node,
-		Join:               r.Join,
-		Endpoints:          r.Endpoints,
-		TLS:                r.TLS,
-		RegistryNode:       r.RegistryNode,
-		StorageDriver:      r.StorageDriver,
-		PlatformPreference: r.PlatformPreference,
-		Edge:               r.Edge,
-		Versions:           r.Versions,
+		Version:             r.Version,
+		InstallationID:      r.InstallationID,
+		Provider:            r.Provider,
+		Cluster:             r.Cluster,
+		Ownership:           r.Ownership,
+		Management:          r.Management,
+		Node:                r.Node,
+		Join:                r.Join,
+		Endpoints:           r.Endpoints,
+		TLS:                 r.TLS,
+		RegistryBackend:     r.RegistryBackend,
+		RegistryMigrationID: r.RegistryMigrationID,
+		RegistryNode:        r.RegistryNode,
+		StorageDriver:       r.StorageDriver,
+		PlatformPreference:  r.PlatformPreference,
+		Edge:                r.Edge,
+		Versions:            r.Versions,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode canonical installation record: %w", err)
@@ -397,7 +405,16 @@ func (r *Record) CanonicalYAML() (string, error) {
 
 // validateStorage accepts legacy local records and refuses removed storage backends.
 func (r *Record) validateStorage() error {
-	if r != nil && r.StorageDriver != "" && r.StorageDriver != "local" {
+	if r == nil {
+		return nil
+	}
+	if err := layout.ValidateRegistryBackend(r.RegistryBackend); err != nil {
+		return err
+	}
+	if r.RegistryBackend == layout.RegistryS3 && r.RegistryNode != "" {
+		return errors.New("S3 registry cannot have a local data node")
+	}
+	if r.StorageDriver != "" && r.StorageDriver != "local" {
 		return fmt.Errorf("storage driver %q is no longer supported; this release supports local storage only", r.StorageDriver)
 	}
 	return nil

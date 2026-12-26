@@ -503,9 +503,8 @@ func reconciledClusterStore(ctx context.Context) (*clusterstate.Store, *installe
 }
 
 type reconciledInitOperation struct {
-	Store        *clusterstate.Store
-	OperationID  string
-	RegistryNode string
+	Store       *clusterstate.Store
+	OperationID string
 }
 
 func stageReconciledLayout(ctx context.Context, record *installer.Record,
@@ -550,8 +549,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 		operation := state.Operations[state.CurrentOperation]
 		target := state.Revisions[operation.TargetRevision]
 		if target.Platform.Enabled {
-			registryNode, err := registryNodeName(target)
-			if err != nil {
+			if err := layout.RequireRegistryS3(target.Platform.RegistryBackend); err != nil {
 				return nil, err
 			}
 			updated, err := store.Update(ctx, func(current *clusterstate.State) error {
@@ -567,7 +565,7 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 				return nil, err
 			}
 			return &reconciledInitOperation{
-				Store: store, OperationID: operation.ID, RegistryNode: registryNode,
+				Store: store, OperationID: operation.ID,
 			}, nil
 		}
 		fmt.Fprintf(os.Stdout, "waiting for active topology operation %s before initialization\n",
@@ -579,49 +577,9 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 
 	var operation clusterstate.Operation
 	var plan clusterstate.Plan
-	var registryNode string
-	state, err := store.Update(ctx, func(state *clusterstate.State) error {
-		candidate, err := state.Candidate()
-		if err != nil {
+	_, err = store.Update(ctx, func(state *clusterstate.State) error {
+		if err := enableManagedPlatform(state, time.Now()); err != nil {
 			return err
-		}
-		// A released CLI records the platform version it initializes, so
-		// the coordinator and the Studio know what runs and Studio
-		// updates have a baseline; a dev build leaves it unset.
-		wantVersion := ""
-		if versionpkg.IsRelease(versionpkg.Version) && candidate.Platform.Version == "" {
-			wantVersion = versionpkg.Version
-		}
-		if !candidate.Platform.Enabled || candidate.Platform.RegistryNode == "" || wantVersion != "" {
-			_, err = state.EditCandidate(time.Now(),
-				func(nodes map[string]clusterstate.RevisionNode,
-					platform *clusterstate.PlatformState) error {
-					platform.Enabled = true
-					if platform.RegistryNode == "" {
-						node, err := chooseRegistryNode(nodes)
-						if err != nil {
-							return err
-						}
-						platform.RegistryNode = node.ID
-					}
-					if wantVersion != "" {
-						platform.Version = wantVersion
-					}
-					registry, ok := nodes[platform.RegistryNode]
-					if !ok {
-						return errors.New("the target registry node is missing")
-					}
-					registryNode = registry.Name
-					return nil
-				})
-			if err != nil {
-				return err
-			}
-		} else {
-			registryNode, err = registryNodeName(candidate)
-			if err != nil {
-				return err
-			}
 		}
 		plan, operation, err = clusterstate.FreezeCandidate(state, false, time.Now())
 		return err
@@ -632,41 +590,43 @@ func prepareReconciledInit(ctx context.Context, record *installer.Record,
 	printClusterPlan(plan)
 	if operation.ID == "" {
 		// A converged initialized platform may be safely converged again.
-		return &reconciledInitOperation{Store: store, RegistryNode: registryNode}, nil
+		return &reconciledInitOperation{Store: store}, nil
 	}
 	printAcceptedOperation(operation)
-	_ = state
 	if err := waitForInitializationGate(ctx, store, operation.ID, progress); err != nil {
 		return nil, err
 	}
 	return &reconciledInitOperation{
-		Store: store, OperationID: operation.ID, RegistryNode: registryNode,
+		Store: store, OperationID: operation.ID,
 	}, nil
 }
 
-func chooseRegistryNode(nodes map[string]clusterstate.RevisionNode) (clusterstate.RevisionNode, error) {
-	for _, node := range clusterstate.SortedRevisionNodes(nodes) {
-		if slices.Contains(node.Capabilities, layout.CapabilityRegistry) {
-			return node, nil
+// Enable the registry and its storage in the same revision. A prior
+// filesystem installation must pass through the release migration.
+func enableManagedPlatform(state *clusterstate.State, now time.Time) error {
+	candidate, err := state.Candidate()
+	if err != nil {
+		return err
+	}
+	p := candidate.Platform
+	if p.Enabled || p.RegistryNode != "" || p.RegistryBackend != "" {
+		if err := layout.RequireRegistryS3(p.RegistryBackend); err != nil {
+			return err
 		}
 	}
-	return clusterstate.RevisionNode{}, errors.New(
-		"the candidate has no registry-capable node; stage the capability before init")
-}
-
-func registryNodeName(revision clusterstate.Revision) (string, error) {
-	if revision.Platform.RegistryNode == "" {
-		node, err := chooseRegistryNode(revision.Nodes)
-		if err != nil {
-			return "", err
+	setVersion := versionpkg.IsRelease(versionpkg.Version) && p.Version == ""
+	if p.Enabled && !setVersion {
+		return nil
+	}
+	_, err = state.EditCandidate(now, func(_ map[string]clusterstate.RevisionNode, platform *clusterstate.PlatformState) error {
+		platform.Enabled = true
+		platform.RegistryBackend = layout.RegistryS3
+		if setVersion {
+			platform.Version = versionpkg.Version
 		}
-		return node.Name, nil
-	}
-	node, ok := revision.Nodes[revision.Platform.RegistryNode]
-	if !ok {
-		return "", errors.New("the target registry node is missing")
-	}
-	return node.Name, nil
+		return nil
+	})
+	return err
 }
 
 func waitForInitializationGate(ctx context.Context, store *clusterstate.Store,

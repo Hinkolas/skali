@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
 	"github.com/Hinkolas/skali/internal/layout"
@@ -64,6 +67,14 @@ func productionProfile() Profile {
 			RegistryStorage:    "20Gi",
 			InstallationRecord: "version: \"1\"\ninstallationId: 0f0f\ncluster: production\n",
 		},
+	}
+}
+
+func TestConvergeRejectsLegacyRegistryBeforeApplying(t *testing.T) {
+	for _, backend := range []string{"", layout.RegistryFilesystem} {
+		profile := productionProfile()
+		profile.Production.RegistryBackend = backend
+		require.ErrorContains(t, Converge(t.Context(), nil, profile, nil), "requires migration to S3")
 	}
 }
 
@@ -501,5 +512,111 @@ func TestProductionProfileValidation(t *testing.T) {
 		mutate(profile.Production)
 		_, err := Render(profile)
 		require.ErrorContains(t, err, field, field)
+	}
+}
+
+func TestRegistryStorageStages(t *testing.T) {
+	t.Parallel()
+	profile := productionProfile()
+	filesystem := Hash(profile)
+	objects, err := Render(profile)
+	require.NoError(t, err)
+	before, after := registryStages(objects.Registry, false)
+	require.Equal(t, objects.Registry, before)
+	require.Empty(t, after)
+	profile.Production.RegistryBackend = layout.RegistryS3
+	profile.Production.RegistryStorage = ""
+	objects, err = Render(profile)
+	require.NoError(t, err)
+	require.NotEqual(t, filesystem, Hash(profile))
+	before, after = registryStages(objects.Registry, true)
+	require.Len(t, after, 1)
+	require.Equal(t, "Deployment", after[0].GetKind())
+	var kinds []string
+	for _, o := range before {
+		kinds = append(kinds, o.GetKind())
+	}
+	require.Contains(t, kinds, "Service")
+	require.Contains(t, kinds, "Secret")
+	require.Contains(t, kinds, "Middleware")
+	require.NotContains(t, kinds, "PersistentVolumeClaim")
+	require.NotContains(t, kinds, "Deployment")
+	registry := registryYAML(profile)
+	for _, want := range []string{"forcepathstyle: true", "disable: true", "bucket: skali-registry", "skali-registry-s3", "RollingUpdate", "skali.dev/capability-registry"} {
+		require.Contains(t, registry, want)
+	}
+	for _, absent := range []string{"filesystem:", "/var/lib/registry", "kubernetes.io/hostname", "skali-registry-data", "seaweed-platform"} {
+		require.NotContains(t, registry, absent)
+	}
+	require.Contains(t, skalidYAML(profile), "SKALI_REGISTRY_S3")
+	profile.Production.RegistryNode = "cp-1"
+	_, err = Render(profile)
+	require.ErrorContains(t, err, "local data node")
+	profile.Production.RegistryNode = ""
+	profile.Production.Capabilities = []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}
+	_, err = Render(profile)
+	require.ErrorContains(t, err, "object-storage")
+	profile.Production.Capabilities = layout.Capabilities
+	for _, host := range []string{RegistryInternalHost, profile.Production.RegistryDomain, profile.Production.RegistryDomain + ":443"} {
+		profile.SkalidImage = host + "/skali/skalid:v1"
+		_, err = Render(profile)
+		require.ErrorContains(t, err, "before the managed registry")
+	}
+}
+
+func TestRegistryRolloutByHostCount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, backend string
+		hosts         []string
+		replicas      int32
+	}{
+		{"legacy", "", nil, 1},
+		{"filesystem", layout.RegistryFilesystem, nil, 1},
+		{"singleton", layout.RegistryS3, []string{"cp"}, 1},
+		{"pair", layout.RegistryS3, []string{"cp", "worker"}, 2},
+		{"spare host", layout.RegistryS3, []string{"a", "b", "c"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := productionProfile()
+			p.Production.RegistryBackend = tc.backend
+			p.Production.RegistryHosts = tc.hosts
+			objects, err := Render(p)
+			require.NoError(t, err)
+			var dep appsv1.Deployment
+			var pdb policyv1.PodDisruptionBudget
+			for _, obj := range objects.Registry {
+				switch obj.GetKind() {
+				case "Deployment":
+					require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &dep))
+				case "PodDisruptionBudget":
+					require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &pdb))
+				}
+			}
+			require.Equal(t, tc.replicas, *dep.Spec.Replicas)
+			pod := dep.Spec.Template.Spec
+			if tc.backend != layout.RegistryS3 {
+				require.Empty(t, pdb.Name)
+				require.Equal(t, appsv1.RecreateDeploymentStrategyType, dep.Spec.Strategy.Type)
+				return
+			}
+			require.Equal(t, "skali-registry", pdb.Name)
+			require.Equal(t, dep.Spec.Selector, pdb.Spec.Selector)
+			require.Equal(t, 1, pdb.Spec.MaxUnavailable.IntValue())
+			require.Equal(t, 0, dep.Spec.Strategy.RollingUpdate.MaxUnavailable.IntValue())
+			require.Equal(t, 1, dep.Spec.Strategy.RollingUpdate.MaxSurge.IntValue())
+			require.Equal(t, "/", pod.Containers[0].ReadinessProbe.HTTPGet.Path)
+			require.NotNil(t, pod.Containers[0].Lifecycle.PreStop.Sleep)
+			require.Contains(t, registryYAML(p), "draintimeout: 20s")
+			require.NotNil(t, pod.Containers[0].LivenessProbe.TCPSocket)
+			require.Equal(t, map[string]string{layout.CapabilityLabel(layout.CapabilityRegistry): "true"}, pod.NodeSelector)
+			if tc.replicas == 2 {
+				terms := pod.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+				require.Len(t, terms, 1)
+				require.Equal(t, "kubernetes.io/hostname", terms[0].TopologyKey)
+				require.Equal(t, []string{"pod-template-hash"}, terms[0].MatchLabelKeys)
+				require.Equal(t, dep.Spec.Selector, terms[0].LabelSelector)
+			}
+		})
 	}
 }

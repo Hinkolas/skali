@@ -2429,7 +2429,9 @@ paths:
         node at a time, servers first. Refused while any run or backup is in
         flight, while another cluster operation runs, when the version is
         not a tagged release newer than the installed one, or when the
-        cluster is not coordinator-managed.
+        cluster is not coordinator-managed. When summary.approval is present,
+        show its impact to the administrator and obtain explicit confirmation
+        before sending its token. Missing or stale approval returns 422.
       tags: [status]
       requestBody:
         required: true
@@ -2442,6 +2444,9 @@ paths:
                 version:
                   type: string
                   description: The release to move to, for example v0.2.0.
+                approval:
+                  type: string
+                  description: The summary.approval.token for this target release, if required.
       responses:
         "202":
           description: The update was accepted; poll the status for progress.
@@ -2469,13 +2474,26 @@ paths:
       description: |
         Admin only, sudo mode. Re-runs the remaining steps of the failed
         update operation without replaying the ones that completed.
+        An approved operation retains approval across retries. A request
+        from an older daemon may still require approval for this operation.
       tags: [status]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval:
+                  type: string
+                  description: The summary.approval.token after explicit operator confirmation.
       responses:
         "202":
-          description: The update resumed; poll the status for progress.
+          description: The update resumed. Poll the status for progress.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UpdateStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409":
@@ -2484,7 +2502,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
-          description: Nothing to resume (`error.code = update_blocked`).
+          description: The update cannot resume, including when approval is missing or stale (`error.code = update_blocked`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2497,6 +2515,7 @@ paths:
         Admin only, sudo mode. `stable` follows tagged releases; `beta` also
         follows prereleases. With `auto_update` on, the daily scan starts an
         update as soon as it finds a newer release the cluster can take.
+        Releases requiring migration approval wait for a manual update.
         Changing the channel rescans immediately.
       tags: [status]
       requestBody:
@@ -6031,6 +6050,18 @@ components:
         - nodes
         - operation
       properties:
+        registry_cleanup:
+          type: object
+          description: Original filesystem registry volume after migration. Independent of update progress.
+          required: [state, node, detail]
+          properties:
+            state:
+              type: string
+              enum: [retained, pending, reclaiming, blocked, retired]
+            node: { type: string }
+            detail: { type: string }
+            scheduled_at: { type: string, format: date-time }
+            retired_at: { type: string, format: date-time }
         summary:
           type: object
           required: [state, action, progress]
@@ -6044,6 +6075,19 @@ components:
               type: string
               enum: ["", update, finish, retry]
             detail: { type: string }
+            approval:
+              type: object
+              description: Present when the proposed action needs explicit migration approval.
+              required: [title, detail, token]
+              properties:
+                waiting:
+                  type: boolean
+                  description: The coordinator stopped specifically to collect approval for an older request.
+                title: { type: string }
+                detail: { type: string }
+                token:
+                  type: string
+                  description: Opaque acknowledgement for this release or failed operation.
             progress:
               type: object
               required: [done, total, percent, phase]
@@ -6052,6 +6096,13 @@ components:
                 total: { type: integer }
                 percent: { type: integer, minimum: 0, maximum: 100 }
                 phase: { type: string }
+                stage:
+                  type: string
+                  enum: [nodes, platform, verify, complete]
+                  description: Active or stopped milestone. Absent on older daemons.
+                activity:
+                  type: string
+                  description: Current node, handoff, migration checkpoint, verification wait or failure.
         last_successful:
           oneOf:
             - $ref: "#/components/schemas/UpdateOperation"
@@ -6063,6 +6114,10 @@ components:
             version:
               type: string
               description: The running daemon's version.
+            registry_backend:
+              type: string
+              enum: [filesystem, s3]
+              description: Converged registry storage for managed installations.
             platform_version:
               type: string
               description: The release the cluster state records; absent when unmanaged or initialized by a dev build.

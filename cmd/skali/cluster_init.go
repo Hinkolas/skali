@@ -16,12 +16,15 @@ import (
 )
 
 func newClusterInitCommand() *cobra.Command {
-	var configPath, layoutPath, platformPreference, proxyProtocolTrust string
+	var registryBackend, configPath, layoutPath, platformPreference, proxyProtocolTrust string
 	command := &cobra.Command{
 		Use:   "init",
 		Short: "Initialize Skali on the joined cluster (run once on a server)",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, args []string) error {
+			if err := layout.ValidateRegistryInit(registryBackend); err != nil {
+				return err
+			}
 			ctx := command.Context()
 			out := os.Stdout
 
@@ -141,9 +144,6 @@ func newClusterInitCommand() *cobra.Command {
 				progress.Abort()
 				return err
 			}
-			if prepared != nil {
-				opts.RegistryNode = prepared.RegistryNode
-			}
 			result, err := installer.Init(ctx, runner(), detected.Record, opts)
 			if err != nil {
 				progress.Abort()
@@ -158,6 +158,8 @@ func newClusterInitCommand() *cobra.Command {
 			return nil
 		},
 	}
+	command.Flags().StringVar(&registryBackend, "registry-storage", "", "compatibility setting for the internal S3 registry")
+	_ = command.Flags().MarkHidden("registry-storage")
 	command.Flags().StringVar(&configPath, "config", "", "non-interactive init configuration (init.yaml)")
 	command.Flags().StringVar(&layoutPath, "layout", "", "cluster-layout document asserting the expected membership")
 	command.Flags().StringVar(&platformPreference, "platform-preference", "",

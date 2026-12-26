@@ -127,10 +127,17 @@
       "properties": {
         "driver": {
           "type": "string",
-          "description": "Deprecated: local storage is the only supported driver. Omit this block in new configurations.",
+          "description": "Deprecated: local is the only supported volume driver.",
           "enum": [
             "",
             "local"
+          ]
+        },
+        "registry": {
+          "type": "string",
+          "description": "Managed registries always use internal S3. This setting can be omitted.",
+          "enum": [
+            "s3"
           ]
         }
       },

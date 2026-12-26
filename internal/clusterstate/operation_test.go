@@ -1,6 +1,8 @@
 package clusterstate
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,11 +209,13 @@ func upgradeReadyState(t *testing.T, now time.Time) *State {
 	return state
 }
 
+// These version-only operations predate the registry migration. The
+// filesystem volume must remain pinned throughout the upgrade.
 func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	now := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 	state := upgradeReadyState(t, now)
 
-	plan, operation, err := RequestPlatformVersion(state, "v0.2.0", now)
+	plan, operation, err := RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	require.NotEmpty(t, operation.ID)
 	kinds := make([]ActionKind, 0, len(plan.Actions))
@@ -220,7 +224,7 @@ func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	}
 	require.Equal(t, []ActionKind{ActionUpgradeNode, ActionUpgradeNode, ActionUpgradeNode,
 		ActionReconcilePlatform}, kinds)
-	require.Equal(t, "v0.2.0", state.Revisions[state.TargetRevision].Platform.Version)
+	require.Equal(t, "v0.1.4", state.Revisions[state.TargetRevision].Platform.Version)
 	require.Equal(t, "seed", state.Revisions[state.TargetRevision].Platform.RegistryNode,
 		"the rest of the platform state rides along unchanged")
 
@@ -255,11 +259,11 @@ func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	require.NoError(t, AdvancePlatform(state, true, "", now))
 	require.Equal(t, OperationVerifying, state.Operations[operation.ID].Phase)
 	require.NoError(t, CompleteOperation(state, now))
-	require.Equal(t, "v0.2.0", state.Platform.Version)
+	require.Equal(t, "v0.1.4", state.Platform.Version)
 	require.Empty(t, state.CurrentOperation)
 
 	// Repeating the same version is refused as not newer.
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "not newer")
 }
 
@@ -267,7 +271,7 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	now := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 
 	state := upgradeReadyState(t, now)
-	_, _, err := RequestPlatformVersion(state, "v0.2.0-3-gabc1234", now)
+	_, _, err := RequestPlatformVersion(state, "v0.1.4-3-gabc1234", now)
 	require.ErrorContains(t, err, "not a tagged release")
 
 	state = upgradeReadyState(t, now)
@@ -278,7 +282,7 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	node := state.Nodes["agent-1"]
 	node.LastSeen = now.Add(-HeartbeatWindow - time.Second)
 	state.Nodes["agent-1"] = node
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "agent-1 has not reported")
 
 	state = upgradeReadyState(t, now)
@@ -287,18 +291,18 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "staged but not applied")
 
 	state = upgradeReadyState(t, now)
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	_, _, err = RequestPlatformVersion(state, "v0.3.0", now)
 	require.ErrorIs(t, err, ErrOperationActive)
 
 	// A failed upgrade step resumes without replaying the proven ones.
 	state = upgradeReadyState(t, now)
-	_, operation, err := RequestPlatformVersion(state, "v0.2.0", now)
+	_, operation, err := RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	require.NoError(t, StartNodeAction(state, "seed", "a1", now))
 	require.NoError(t, CompleteNodeAction(state, "seed", "a1", true, "", now))
@@ -312,4 +316,100 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"server-2"}, stepKeys(runnable))
 	require.Equal(t, StepComplete, state.Operations[operation.ID].NodeSteps["seed"].Phase)
+}
+
+func TestS3RegistryRequiresStorageInsteadOfDataNode(t *testing.T) {
+	t.Parallel()
+	platform := PlatformState{Enabled: true, RegistryBackend: layout.RegistryS3}
+	seed := RevisionNode{ID: "seed", Name: "cp-1", Role: layout.RoleServer, Capabilities: []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}}
+	nodes := map[string]RevisionNode{seed.ID: seed}
+	require.ErrorContains(t, validateRevision(nodes, platform), "object-storage")
+	seed.Capabilities = layout.Capabilities
+	nodes[seed.ID] = seed
+	require.NoError(t, validateRevision(nodes, platform))
+	fs := Revision{Nodes: nodes, Platform: PlatformState{Enabled: true, RegistryNode: "seed"}}
+	s3 := Revision{Nodes: nodes, Platform: platform}
+	_, err := BuildPlan(&State{}, fs, s3, false)
+	require.ErrorContains(t, err, "migrating")
+	_, err = BuildPlan(&State{}, s3, fs, false)
+	require.ErrorContains(t, err, "migrating")
+	platform.RegistryNode = "seed"
+	require.ErrorContains(t, validateRevision(nodes, platform), "local data node")
+}
+
+func TestRegistryHostRemoval(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	makeState := func(extra ...string) *State {
+		s := upgradeReadyState(t, now)
+		rev := s.Revisions[s.ConvergedRevision]
+		rev.Platform.RegistryNode = ""
+		rev.Platform.RegistryBackend = layout.RegistryS3
+		agent := rev.Nodes["agent-1"]
+		agent.Capabilities = slices.Compact(append([]string{layout.CapabilityRegistry}, extra...))
+		rev.Nodes[agent.ID] = agent
+		s.Revisions[rev.ID] = rev
+		s.Platform = rev.Platform
+		return s
+	}
+
+	t.Run("registry only", func(t *testing.T) {
+		s := makeState()
+		cancelled, err := StageNodeRemoval(s, "agent-1", now)
+		require.NoError(t, err)
+		require.False(t, cancelled)
+		plan, _, err := FreezeCandidate(s, false, now)
+		require.NoError(t, err)
+		require.Len(t, plan.Actions, 2)
+		require.Equal(t, ActionReconcilePlatform, plan.Actions[0].Kind)
+		require.Equal(t, ActionRemoveAgent, plan.Actions[1].Kind)
+		require.NotContains(t, strings.Join(plan.Warnings, " "), "removing object storage on agent-1")
+	})
+	t.Run("storage co-location", func(t *testing.T) {
+		s := makeState(layout.CapabilityObjectStorage)
+		_, err := StageNodeRemoval(s, "agent-1", now)
+		require.NoError(t, err)
+		plan, _, err := FreezeCandidate(s, false, now)
+		require.NoError(t, err)
+		require.Contains(t, strings.Join(plan.Warnings, " "), "removing object storage on agent-1")
+	})
+	for _, capability := range []string{layout.CapabilityRegistry, layout.CapabilityObjectStorage, layout.CapabilityDatabase} {
+		t.Run("last "+capability, func(t *testing.T) {
+			s := makeState(capability)
+			rev := s.Revisions[s.ConvergedRevision]
+			for id, node := range rev.Nodes {
+				if id != "agent-1" {
+					node.Capabilities = slices.DeleteFunc(slices.Clone(node.Capabilities), func(c string) bool { return c == capability })
+					rev.Nodes[id] = node
+				}
+			}
+			_, err := StageNodeRemoval(s, "agent-1", now)
+			require.ErrorContains(t, err, capability)
+			require.Equal(t, s.ConvergedRevision, s.CandidateRevision)
+		})
+	}
+	t.Run("candidate cannot release committed local data", func(t *testing.T) {
+		s := makeState()
+		committed := s.Revisions[s.ConvergedRevision]
+		committed.Platform.RegistryBackend = ""
+		committed.Platform.RegistryNode = "agent-1"
+		committed.ID = "filesystem"
+		s.Revisions[committed.ID] = committed
+		s.ConvergedRevision = committed.ID
+		_, err := StageNodeRemoval(s, "agent-1", now)
+		require.ErrorContains(t, err, "local data")
+
+		// Even a direct edit that keeps filesystem storage cannot drop or
+		// silently redirect its original local-path volume.
+		for _, replacement := range []string{"", "seed"} {
+			edited := committed
+			edited.Platform.RegistryNode = replacement
+			_, err = BuildPlan(s, committed, edited, false)
+			require.ErrorContains(t, err, "local data")
+		}
+
+		s.ConvergedRevision, s.TargetRevision = s.CandidateRevision, committed.ID
+		_, err = StageNodeRemoval(s, "agent-1", now)
+		require.ErrorContains(t, err, "local data")
+	})
 }

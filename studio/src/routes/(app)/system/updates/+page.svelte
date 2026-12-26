@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pollUpdates } from '#lib/update-poll.ts';
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { updated } from '$app/state';
@@ -35,6 +36,7 @@
 		type UpdateChannel,
 		type UpdateStatus,
 		updatePresentation,
+		updateTracker,
 		updateSummary
 	} from '#lib/types/updates.ts';
 	import type { PageData } from './$types';
@@ -57,25 +59,19 @@
 	const progress = $derived(summary.progress);
 
 	$effect(() => {
-		const interval = running ? 3_000 : 60_000;
-		let cancelled = false;
-		const refresh = async () => {
-			try {
-				const fresh = await api.get<UpdateStatus>('/v1/system/updates');
-				if (cancelled) return;
+		// A slow request must never overwrite a later poll or an accepted update.
+		if (busy) return;
+		return pollUpdates(
+			running || disconnected,
+			(fresh) => {
 				status = fresh;
 				disconnected = false;
 				if (running) void updated.check();
-			} catch {
-				// The daemon is rolling or unreachable; keep the last document.
-				if (!cancelled) disconnected = true;
+			},
+			() => {
+				disconnected = true;
 			}
-		};
-		const timer = setInterval(refresh, interval);
-		return () => {
-			cancelled = true;
-			clearInterval(timer);
-		};
+		);
 	});
 
 	// The update replaces skalid, and with it the Studio this tab runs.
@@ -219,39 +215,14 @@
 
 	// The update walks three stages: every node, then the platform, then a
 	// verification pass. Which one is active follows the coordinator phase.
-	const stageIndex = $derived.by(() => {
-		switch (operation?.phase) {
-			case 'reconciling-platform':
-				return 1;
-			case 'verifying':
-				return 2;
-			case 'complete':
-				return 3;
-			default:
-				return 0;
-		}
-	});
-	const nodeSteps = $derived(operation?.steps ?? []);
-	const nodesDone = $derived(nodeSteps.filter((s) => s.phase === 'complete').length);
-	const runningSteps = $derived(nodeSteps.filter((s) => s.phase === 'running'));
-	const failedStep = $derived(nodeSteps.find((s) => s.phase === 'failed'));
+	const tracker = $derived(updateTracker(status));
+	const stageIndex = $derived(tracker.index);
+	const failedStep = $derived(tracker.failed);
 	const stages = $derived([
-		{ label: 'Nodes', sub: `${nodesDone} of ${nodeSteps.length}` },
+		{ label: 'Nodes', sub: `${tracker.completed} of ${operation?.steps.length ?? 0} complete` },
 		{ label: 'Platform', sub: 'skalid and Studio' },
-		{ label: 'Verify', sub: 'every node reports back' }
+		{ label: 'Verify', sub: 'Cluster health and versions' }
 	]);
-	const nowLine = $derived.by(() => {
-		if (kind === 'failed') return null;
-		if (stageIndex === 0) {
-			if (runningSteps.length === 0) return 'Preparing the first node.';
-			const names = runningSteps.map((s) => s.node).join(', ');
-			return `Upgrading ${names}: the host agent and Kubernetes move to the new release.`;
-		}
-		if (stageIndex === 1) {
-			return 'Moving skalid and the Studio to the new release. The Studio disconnects briefly.';
-		}
-		return 'Checking that every node reports the new release.';
-	});
 
 	function describeError(err: unknown, fallback: string) {
 		return err instanceof ApiError ? err.message : fallback;
@@ -265,6 +236,7 @@
 		const id = toast.loading('Checking for updates');
 		try {
 			status = await api.post<UpdateStatus>('/v1/system/updates/scan');
+			disconnected = false;
 			if (status.last_error) {
 				toast.update(id, {
 					variant: 'warning',
@@ -290,34 +262,37 @@
 	}
 
 	async function apply() {
-		const target = summary.target_version;
+		// Keep the acknowledgement bound to the exact release or retry shown
+		// in the dialog, even if a status refresh arrives while it is open.
+		const { target_version: target, approval, action } = summary;
+		const retry = action === 'retry';
 		if (!target) return;
-		const confirmed = await dialog.confirm({
-			variant: 'danger',
-			title: `${summary.action === 'finish' ? 'Finish update to' : 'Update to'} ${target}?`,
-			description:
-				'Every node moves to the new release one at a time, servers first, and the control plane restarts. Running applications keep serving; the Studio disconnects briefly.',
-			confirmLabel: presentation.action
-		});
-		if (!confirmed) return;
-		busy = 'apply';
-		try {
-			status = await api.post<UpdateStatus>('/v1/system/updates/apply', { version: target });
-			toast.success(`Updating to ${target}`);
-		} catch (err) {
-			toast.error(describeError(err, 'Could not start the update'));
-		} finally {
-			busy = null;
+		if (!retry || approval) {
+			const confirmed = await dialog.confirm({
+				variant: 'danger',
+				title: `${action === 'finish' ? 'Finish update to' : retry ? 'Retry update to' : 'Update to'} ${target}?`,
+				description: approval
+					? `${approval.title}. ${approval.detail} The control plane also restarts during the update.`
+					: 'Every node moves to the new release one at a time, servers first, and the control plane restarts. Studio may briefly disconnect. You can close this page and return to check progress.',
+				confirmLabel: approval ? 'Approve migration and update' : presentation.action
+			});
+			if (!confirmed) return;
 		}
-	}
-
-	async function resume() {
-		busy = 'resume';
+		busy = retry ? 'resume' : 'apply';
 		try {
-			status = await api.post<UpdateStatus>('/v1/system/updates/resume');
-			toast.success('Update resumed');
+			const acknowledgement = approval ? { approval: approval.token } : undefined;
+			status = retry
+				? await api.post<UpdateStatus>('/v1/system/updates/resume', acknowledgement)
+				: await api.post<UpdateStatus>('/v1/system/updates/apply', {
+						version: target,
+						...acknowledgement
+					});
+			disconnected = false;
+			toast.success(retry ? 'Update resumed' : `Updating to ${target}`);
 		} catch (err) {
-			toast.error(describeError(err, 'Could not resume the update'));
+			toast.error(
+				describeError(err, retry ? 'Could not resume the update' : 'Could not start the update')
+			);
 		} finally {
 			busy = null;
 		}
@@ -330,6 +305,7 @@
 				channel,
 				auto_update: autoUpdate
 			});
+			disconnected = false;
 			await refreshAll();
 		} catch (err) {
 			toast.error(describeError(err, 'Could not save the update settings'));
@@ -394,38 +370,20 @@
 				<p class="text-text-muted mt-0.5 text-md">{hero.sub}</p>
 			</div>
 			<div class="flex flex-none items-center gap-2">
-				{#if summary.action === 'update'}
-					<Button variant="ghost" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
-						Check again
-					</Button>
+				{#if summary.action}
+					{#if summary.action === 'update'}
+						<Button variant="ghost" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
+							Check again
+						</Button>
+					{/if}
 					<Button
 						variant="primary"
 						onclick={apply}
-						busy={busy === 'apply'}
+						busy={busy === 'apply' || busy === 'resume'}
 						disabled={busy != null || !canUpdate}
-						title={updateTitle}
+						title={summary.action === 'retry' ? 'Continue the remaining update steps' : updateTitle}
 					>
-						Update now
-					</Button>
-				{:else if summary.action === 'finish'}
-					<Button
-						variant="primary"
-						onclick={apply}
-						busy={busy === 'apply'}
-						disabled={busy != null || !canUpdate}
-						title={updateTitle}
-					>
-						Finish update
-					</Button>
-				{:else if summary.action === 'retry'}
-					<Button
-						variant="primary"
-						onclick={resume}
-						busy={busy === 'resume'}
-						disabled={busy != null || !canUpdate}
-						title="Continue the remaining update steps"
-					>
-						Retry
+						{presentation.action}
 					</Button>
 				{:else if !running}
 					<Button variant="secondary" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
@@ -434,6 +392,43 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if status.registry_cleanup}
+			{@const cleanup = status.registry_cleanup}
+			<div class="border-border-subtle mt-4 border-t pt-4 text-md" role="status">
+				<p class="font-medium" class:text-status-warning={cleanup.state === 'blocked'}>
+					Registry storage · {cleanup.node}
+					{#if cleanup.state === 'blocked'}
+						· Cleanup blocked
+					{:else if cleanup.scheduled_at}
+						· Cleanup scheduled for {formatDateTime(cleanup.scheduled_at)}
+					{:else if cleanup.retired_at}
+						· Removed {formatDateTime(cleanup.retired_at)}
+					{/if}
+				</p>
+				<p class="text-text-muted mt-1">{cleanup.detail}</p>
+			</div>
+		{/if}
+
+		{#if summary.approval}
+			<div
+				class="border-status-warning/25 bg-status-warning/10 mt-4 flex items-start gap-3 rounded-[13px] border p-4"
+				role="status"
+			>
+				<TriangleAlert size={17} class="text-status-warning mt-0.5 flex-none" />
+				<div>
+					<p class="text-status-warning text-md font-medium">
+						{summary.approval.title} · Approval required
+					</p>
+					<p class="text-text-muted mt-1 text-md">{summary.approval.detail}</p>
+					{#if status.auto_update}
+						<p class="text-text-muted mt-1 text-md">
+							Automatic installation is waiting for your approval.
+						</p>
+					{/if}
+				</div>
+			</div>
+		{/if}
 
 		<!-- The reason updating is unavailable often is the status detail
 		     itself; say it once. -->
@@ -522,12 +517,19 @@
 		{#if running || kind === 'failed'}
 			<div class="border-border-subtle mt-5 border-t pt-5">
 				<!-- Stage strip: where in the three stages the update is. -->
-				<ol class="flex items-start gap-3">
+				<ol aria-label="Update stages" class="grid gap-3 sm:grid-cols-3">
 					{#each stages as stage, i (stage.label)}
 						{@const done = i < stageIndex}
 						{@const active = i === stageIndex}
 						{@const failedHere = active && kind === 'failed'}
-						<li class="flex min-w-0 flex-1 items-start gap-2.5">
+						<li
+							aria-current={active ? 'step' : undefined}
+							class="flex min-w-0 items-center gap-2.5 rounded-[11px] border p-3 {failedHere
+								? 'border-status-danger/25 bg-status-danger/8'
+								: active
+									? 'border-accent/30 bg-accent/6'
+									: 'border-border-subtle'}"
+						>
 							<span
 								class="mt-px grid size-5.5 flex-none place-items-center rounded-full text-2xs font-semibold {done
 									? 'bg-status-success/15 text-status-success'
@@ -555,27 +557,37 @@
 								>
 									{stage.label}
 								</span>
-								<span class="text-text-muted truncate text-sm">{stage.sub}</span>
+								<span class="text-text-muted text-sm">{stage.sub}</span>
 							</span>
 						</li>
 					{/each}
 				</ol>
-				<div
-					class="mt-4"
-					role="progressbar"
-					aria-label={progress.phase}
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-valuenow={progress.percent}
-				>
-					<ProgressBar
-						pct={progress.percent}
-						size="md"
-						active={running}
-						class={kind === 'failed' ? 'bg-status-danger' : 'bg-accent'}
-					/>
-					<div class="text-text-muted mt-2 flex justify-between gap-4 text-md" aria-live="polite">
-						<span>{kind === 'failed' ? 'Stopped' : progress.phase}</span>
+				<div class="mt-4">
+					<div
+						role="progressbar"
+						aria-label={tracker.phase}
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={progress.percent}
+					>
+						<ProgressBar
+							pct={progress.percent}
+							size="md"
+							active={running && !disconnected}
+							class={kind === 'failed' ? 'bg-status-danger' : 'bg-accent'}
+						/>
+					</div>
+					<div
+						class="text-text-muted mt-2 flex flex-wrap justify-between gap-2 text-md"
+						aria-live="polite"
+					>
+						<span
+							>{kind === 'failed'
+								? 'Stopped · '
+								: disconnected
+									? 'Last known · '
+									: ''}{tracker.phase}</span
+						>
 						<span>{progress.done} of {progress.total} steps · {progress.percent}%</span>
 					</div>
 				</div>
@@ -589,26 +601,44 @@
 								{#if failedStep}
 									<span class="font-mono">{failedStep.node}</span> did not finish upgrading
 								{:else}
-									The update stopped
+									{stageIndex === 2
+										? 'Verification failed'
+										: stageIndex === 1
+											? 'The platform update failed'
+											: 'The node update failed'}
 								{/if}
 							</p>
 							<p class="text-text-muted mt-1 break-words">
-								{failedStep?.error ?? operation?.error ?? 'No error was recorded.'}
+								{tracker.activity}
 							</p>
 							<button
 								class="text-accent-nav mt-2 cursor-pointer underline underline-offset-4"
 								onclick={() => openDetails(failedStep?.node_id)}
 							>
-								View the node
+								{failedStep ? 'View the node' : 'View update details'}
 							</button>
 						</div>
 					</div>
-				{:else if nowLine}
-					<p class="text-text-secondary mt-4 flex items-start gap-2.5 text-md">
-						<span class="bg-status-warning mt-1.5 size-2 flex-none animate-pulse rounded-full"
-						></span>
-						<span>{nowLine}</span>
-					</p>
+				{:else}
+					<div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-md">
+						<p class="text-text-secondary min-w-0 break-words" role="status">{tracker.activity}</p>
+						{#if tracker.active}
+							<button
+								class="text-accent-nav cursor-pointer hover:underline"
+								onclick={() => openDetails(tracker.active?.node_id)}>View node</button
+							>
+						{/if}
+					</div>
+					{#if tracker.active && tracker.next}
+						<p class="text-text-muted mt-1 text-sm">
+							Next node · <span class="font-mono">{tracker.next.node}</span>
+						</p>
+					{/if}
+					{#if operation}
+						<p class="mt-1 text-sm text-text-muted">
+							Last change {relativeTime(operation.updated_at)}
+						</p>
+					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -626,7 +656,7 @@
 				<Toggle
 					checked={status.auto_update}
 					label="Install updates automatically"
-					description="Install new releases for the whole cluster after the daily check. Incomplete updates require your attention."
+					description="Install releases after the daily check. Updates that pause registry writes wait for your approval."
 					disabled={busy != null}
 					onchange={(checked) => saveSettings(status.channel, checked)}
 				/>

@@ -21,6 +21,7 @@ func Schema() (*jsonschema.Schema, error) {
 		"Installation layout consumed by skali cluster: hosts, K3s roles, and designated node capabilities.")
 	schema.Properties["version"].Const = new(any(CurrentVersion))
 	schema.Properties["name"].Pattern = naming.KeyPattern
+	schema.Properties["nodes"].Description = "The nodes must collectively cover application, database, object-storage, registry and edge."
 	schema.Properties["nodes"].PropertyNames = &jsonschema.Schema{
 		Type:    "string",
 		Pattern: naming.KeyPattern,

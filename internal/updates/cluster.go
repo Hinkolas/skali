@@ -10,6 +10,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/Hinkolas/skali/internal/clusterstate"
+	"github.com/Hinkolas/skali/internal/layout"
 )
 
 // ErrNotManaged means there is no reconciled cluster state to drive: the
@@ -50,15 +51,20 @@ type StepState struct {
 // OperationState projects a cluster operation for the Studio: the phases
 // and per-node steps the coordinator journals, plus the version it moves to.
 type OperationState struct {
-	ID            string      `json:"id"`
-	Phase         string      `json:"phase"`
-	TargetVersion string      `json:"target_version,omitempty"`
-	FromVersion   string      `json:"from_version,omitempty"`
-	StartedAt     time.Time   `json:"started_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
-	CompletedAt   *time.Time  `json:"completed_at,omitempty"`
-	Error         string      `json:"error,omitempty"`
-	Steps         []StepState `json:"steps"`
+	// Inputs for the aggregate progress projection. Keep the operation wire
+	// format consumable by existing clients.
+	approvalRequired, waitingForApproval bool
+	failedPhase, activity, k3s           string
+	migration                            string
+	ID                                   string      `json:"id"`
+	Phase                                string      `json:"phase"`
+	TargetVersion                        string      `json:"target_version,omitempty"`
+	FromVersion                          string      `json:"from_version,omitempty"`
+	StartedAt                            time.Time   `json:"started_at"`
+	UpdatedAt                            time.Time   `json:"updated_at"`
+	CompletedAt                          *time.Time  `json:"completed_at,omitempty"`
+	Error                                string      `json:"error,omitempty"`
+	Steps                                []StepState `json:"steps"`
 }
 
 // Settled reports whether the operation finished, either way.
@@ -68,10 +74,12 @@ func (o *OperationState) Settled() bool {
 
 // Snapshot is what the Studio needs from the cluster state.
 type Snapshot struct {
-	ExpectedK3s string
+	RegistryCleanup *RegistryCleanup
+	ExpectedK3s     string
 	// PlatformVersion is the release the converged revision names; empty
 	// on clusters initialized by a dev build.
 	PlatformVersion string
+	RegistryBackend string
 	Nodes           []NodeState
 	// Operation is the current operation, or the most recent update when
 	// none is running, so a finished or failed update stays visible.
@@ -115,13 +123,13 @@ func (c *Cluster) Snapshot(ctx context.Context) (*Snapshot, error) {
 }
 
 // Apply requests the platform version; the coordinator takes it from there.
-func (c *Cluster) Apply(ctx context.Context, target string) (*Snapshot, error) {
+func (c *Cluster) Apply(ctx context.Context, target, approval string) (*Snapshot, error) {
 	store, err := c.store()
 	if err != nil {
 		return nil, err
 	}
 	state, err := store.Update(ctx, func(state *clusterstate.State) error {
-		_, err := clusterstate.RequestRelease(state, target, c.clock())
+		_, err := clusterstate.RequestRelease(state, target, approval, c.clock())
 		return err
 	})
 	if err != nil {
@@ -130,10 +138,47 @@ func (c *Cluster) Apply(ctx context.Context, target string) (*Snapshot, error) {
 	return project(state, c.clock()), nil
 }
 
+// RegistryCleanup is separate from release progress. Only fixed,
+// operator-facing reasons are persisted by the coordinator.
+type RegistryCleanup struct {
+	State       string    `json:"state"`
+	Node        string    `json:"node"`
+	Detail      string    `json:"detail"`
+	ScheduledAt time.Time `json:"scheduled_at,omitzero"`
+	RetiredAt   time.Time `json:"retired_at,omitzero"`
+}
+
+func registryCleanup(s *clusterstate.State, now time.Time) *RegistryCleanup {
+	j := s.RegistryMigration
+	if j.RetireAfter.IsZero() || (j.Phase != clusterstate.RegistryComplete && j.Phase != clusterstate.RegistryRetired) {
+		return nil
+	}
+	c := &RegistryCleanup{Node: s.Nodes[j.SourceNode].Name}
+	switch {
+	case j.Phase == clusterstate.RegistryRetired:
+		c.State, c.Detail, c.RetiredAt = "retired", "The original registry volume was removed and the host confirmed its directory is gone.", j.RetiredAt
+	case j.RetireError != "":
+		c.State, c.Detail = "blocked", j.RetireError+" Skali will retry automatically."
+	case j.AwaitingDisk:
+		c.State, c.Detail = "reclaiming", "Waiting for the original host to confirm removal of the registry directory."
+	case !j.DeleteStartedAt.IsZero():
+		c.State, c.Detail = "reclaiming", "Waiting for Kubernetes to remove the original registry claim and volume."
+	case now.Before(j.RetireAfter):
+		c.State, c.Detail, c.ScheduledAt = "retained", "Skali will recheck S3 before deleting the original volume.", j.RetireAfter
+	default:
+		c.State, c.Detail = "pending", "The retention period has ended. Cleanup waits for an idle cluster and successful S3 checks."
+	}
+	return c
+}
+
 func project(state *clusterstate.State, now time.Time) *Snapshot {
-	snapshot := &Snapshot{Manageable: true}
+	snapshot := &Snapshot{Manageable: true, RegistryCleanup: registryCleanup(state, now)}
 	if converged, err := state.Converged(); err == nil {
 		snapshot.PlatformVersion = converged.Platform.Version
+		snapshot.RegistryBackend = converged.Platform.RegistryBackend
+		if snapshot.RegistryBackend == "" && converged.Platform.Enabled {
+			snapshot.RegistryBackend = layout.RegistryFilesystem
+		}
 		for _, release := range state.Updates.Operations {
 			if release.Version == converged.Platform.Version && release.K3s != "" {
 				snapshot.ExpectedK3s = release.K3s
@@ -204,6 +249,16 @@ func projectOperation(state *clusterstate.State, operation clusterstate.Operatio
 		TargetVersion: target.Platform.Version, FromVersion: from.Platform.Version,
 		StartedAt: operation.StartedAt, UpdatedAt: operation.UpdatedAt,
 		Error: operation.LastError, Steps: []StepState{},
+	}
+	projected.approvalRequired = operation.Phase == clusterstate.OperationFailed && state.RegistryApprovalRequired(operation)
+	projected.waitingForApproval = operation.AwaitingRegistryApproval
+	projected.failedPhase = operation.FailedPhase
+	projected.activity = operation.Activity
+	projected.k3s = state.Updates.Operations[operation.ID].K3s
+	if work := state.ReleaseWork; work.Pending(operation.ID) {
+		if work.Attempt != "" {
+			projected.migration = work.Tasks[work.Next].Action
+		}
 	}
 	if !operation.CompletedAt.IsZero() {
 		completed := operation.CompletedAt

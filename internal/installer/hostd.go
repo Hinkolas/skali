@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	RegistryMigrationLock  = StateDir + "/registry-migration.lock"
 	HostdBinaryPath        = "/usr/local/libexec/skali-hostd"
 	HostdAgentUnit         = "skali-node-agent.service"
 	HostdCoordinatorUnit   = "skali-coordinator.service"
@@ -264,7 +265,14 @@ func CacheCoordinatorState(ctx context.Context, runner host.Runner,
 		return err
 	}
 	current := record.Coordinator
-	if current.ConvergedRevision == response.ConvergedRevision &&
+	// A different controller may have led the cutover. Refresh the
+	// installation server's cache even if no revision changed this poll.
+	changed := response.RegistryMigrationID != "" && record.Versions.Bundle != "" &&
+		(record.RegistryBackend != layout.RegistryS3 || record.RegistryMigrationID != response.RegistryMigrationID)
+	if changed {
+		record.RegistryBackend, record.RegistryNode, record.RegistryMigrationID = layout.RegistryS3, "", response.RegistryMigrationID
+	}
+	if !changed && current.ConvergedRevision == response.ConvergedRevision &&
 		current.TargetRevision == response.TargetRevision &&
 		current.CandidateRevision == response.CandidateRevision &&
 		current.LastOperation == response.OperationID &&

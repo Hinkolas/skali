@@ -9,24 +9,71 @@ import (
 )
 
 type Progress struct {
-	Done    int    `json:"done"`
-	Total   int    `json:"total"`
-	Percent int    `json:"percent"`
-	Phase   string `json:"phase"`
+	Stage    string `json:"stage,omitempty"`
+	Activity string `json:"activity,omitempty"`
+	Done     int    `json:"done"`
+	Total    int    `json:"total"`
+	Percent  int    `json:"percent"`
+	Phase    string `json:"phase"`
+}
+
+type Approval struct {
+	Waiting bool   `json:"waiting,omitempty"`
+	Token   string `json:"token"`
+	Title   string `json:"title"`
+	Detail  string `json:"detail"`
+}
+
+func registryApproval(target, operationID string) *Approval {
+	return &Approval{
+		Token:  clusterstate.RegistryApprovalToken(target, operationID),
+		Title:  "Move registry images to internal S3",
+		Detail: "Pushes, imports and deletes pause while Skali copies and verifies every image. Pulls may briefly fail. Back up the registry and check storage capacity before starting. Skali automatically deletes the original volume after 24 hours if S3 checks pass.",
+	}
+}
+
+// ApprovalFor also covers exact CLI targets outside the selected feed.
+func ApprovalFor(status *Status, target string) *Approval {
+	if target == status.Summary.TargetVersion {
+		return status.Summary.Approval
+	}
+	return approvalForRelease(status.Installed.RegistryBackend, target)
+}
+
+func approvalForRelease(backend, target string) *Approval {
+	if backend != "" && clusterstate.NeedsRegistryMigration(backend, target) {
+		return registryApproval(target, "")
+	}
+	return nil
 }
 
 type Summary struct {
-	State            string   `json:"state"`
-	ConvergedVersion string   `json:"converged_version,omitempty"`
-	TargetVersion    string   `json:"target_version,omitempty"`
-	Action           string   `json:"action"`
-	Detail           string   `json:"detail,omitempty"`
-	Progress         Progress `json:"progress"`
+	Approval         *Approval `json:"approval,omitempty"`
+	State            string    `json:"state"`
+	ConvergedVersion string    `json:"converged_version,omitempty"`
+	TargetVersion    string    `json:"target_version,omitempty"`
+	Action           string    `json:"action"`
+	Detail           string    `json:"detail,omitempty"`
+	Progress         Progress  `json:"progress"`
 }
 
 // summarize is shared by status, apply eligibility and automatic updates.
 // It never equates the product daemon's version with cluster convergence.
 func summarize(status *Status, expectedK3s string, now time.Time) Summary {
+	s := summarizeRelease(status, expectedK3s, now)
+	switch s.Action {
+	case "update", "finish":
+		s.Approval = approvalForRelease(status.Installed.RegistryBackend, s.TargetVersion)
+	case "retry":
+		if status.Operation.approvalRequired {
+			s.Approval = registryApproval(s.TargetVersion, status.Operation.ID)
+			s.Approval.Waiting = status.Operation.waitingForApproval
+		}
+	}
+	return s
+}
+
+func summarizeRelease(status *Status, expectedK3s string, now time.Time) Summary {
 	s := Summary{State: "unknown", ConvergedVersion: status.Installed.PlatformVersion, Progress: Progress{Phase: "Preparing"}}
 	if !status.Managed {
 		s.Detail = status.Reason
@@ -34,27 +81,15 @@ func summarize(status *Status, expectedK3s string, now time.Time) Summary {
 	}
 	if op := status.Operation; op != nil && (!op.Settled() || op.Phase == "failed") {
 		s.TargetVersion = op.TargetVersion
-		s.Progress.Total = len(op.Steps) + 2
-		for _, step := range op.Steps {
-			if step.Phase == "complete" {
-				s.Progress.Done++
-			}
-		}
-		switch op.Phase {
-		case "upgrading-nodes", "activating-topology":
-			s.Progress.Phase = "Updating nodes"
-		case "reconciling-platform":
-			s.Progress.Phase = "Updating platform"
-		case "verifying":
-			s.Progress.Phase = "Verifying"
-			s.Progress.Done++
-		}
-		s.Progress.Percent = 100 * s.Progress.Done / s.Progress.Total
+		s.Progress = updateProgress(op, status.Nodes, now)
 		s.State = "updating"
 		if op.Phase == "failed" {
 			s.State, s.Action, s.Detail = "failed", "retry", op.Error
 		}
 		return s
+	}
+	if op := status.Operation; op != nil && op.Phase == clusterstate.OperationComplete {
+		s.Progress = updateProgress(op, status.Nodes, now)
 	}
 	versions := []string{status.Installed.Version, status.Installed.PlatformVersion}
 	for _, node := range status.Nodes {

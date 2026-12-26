@@ -10,7 +10,8 @@
 	import Card from '#lib/components/ui/Card.svelte';
 	import Pill from '#lib/components/ui/Pill.svelte';
 	import { storeSummary, type ObjectStore } from '#lib/types/objectstorage.ts';
-	import { updatePresentation } from '#lib/types/updates.ts';
+	import { pollUpdates } from '#lib/update-poll.ts';
+	import { updatePresentation, updateSummary, updateTracker } from '#lib/types/updates.ts';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -65,10 +66,27 @@
 				: { text: 'unavailable', tone: 'neutral' as const, title: undefined };
 	}
 
-	// One line about updates: running, available, up to date, or unknown.
+	let status = $derived(data.updates);
+	let disconnected = $state(false);
+	const running = $derived(status && updateSummary(status).state === 'updating');
+	$effect(() =>
+		pollUpdates(
+			!!running || disconnected || !status,
+			(fresh) => {
+				status = fresh;
+				disconnected = false;
+			},
+			() => {
+				disconnected = true;
+			}
+		)
+	);
+
 	const summary = $derived.by(() => {
-		const status = data.updates;
 		if (!status) return { text: 'status unavailable', tone: 'neutral' as const };
+		if (disconnected) return { text: 'reconnecting', tone: 'warning' as const };
+		if (running)
+			return { text: `${updateSummary(status).progress.percent}%`, tone: 'warning' as const };
 		const presentation = updatePresentation(status);
 		return { text: presentation.pill, tone: presentation.tone };
 	});
@@ -116,7 +134,9 @@
 			<div class="flex min-w-0 flex-1 flex-col">
 				<span class="text-text-primary text-lg font-medium">Software update</span>
 				<span class="text-text-muted text-md"
-					>Check for releases, update the platform, channel and automatic updates</span
+					>{running && status
+						? updateTracker(status).activity
+						: 'Check for releases, change channels and manage automatic updates'}</span
 				>
 			</div>
 			<Pill text={summary.text} tone={summary.tone} />

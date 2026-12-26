@@ -25,16 +25,9 @@ var Capabilities = []string{
 	CapabilityEdge,
 }
 
-// RequiredCapabilities must each be carried by at least one node: the
-// bootstrap database needs a database node, artifacts need a registry node,
-// routes and the API/UI need an edge node, and workloads need an application
-// node. Object storage is the one optional subsystem.
-var RequiredCapabilities = []string{
-	CapabilityApplication,
-	CapabilityDatabase,
-	CapabilityRegistry,
-	CapabilityEdge,
-}
+// RequiredCapabilities are cluster-wide. A single server needs all of
+// them. On larger clusters the registry and its storage can run separately.
+var RequiredCapabilities = Capabilities
 
 const (
 	RoleServer = "server"

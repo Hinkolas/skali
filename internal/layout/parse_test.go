@@ -137,6 +137,18 @@ nodes:
 			message: "no node carries the registry capability",
 		},
 		{
+			name: "missing object storage",
+			source: `
+version: "1"
+name: demo
+nodes:
+  a:
+    role: server
+    capabilities: [application, database, registry, edge]
+`,
+			message: "no node carries the object-storage capability",
+		},
+		{
 			name: "invalid role",
 			source: `
 version: "1"
