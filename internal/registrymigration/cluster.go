@@ -149,15 +149,7 @@ func (m *migration) stream(ctx context.Context, consume func(io.Reader) error) e
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	r, w := io.Pipe()
-	defer r.Close()
-	go func() {
-		err := m.ExecStream(ctx, ns, pod, "registry", []string{"tar", "-C", "/var/lib/registry", "-cf", "-", "."}, kube.ExecStreamOptions{Stdout: w, Stderr: io.Discard})
-		w.CloseWithError(err)
-	}()
-	return consume(r)
+	return streamArchive(ctx, m.Client, ns, pod, consume)
 }
 
 func (m *migration) copySource(ctx context.Context, dst bucket) (inventory, error) {
