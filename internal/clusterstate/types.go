@@ -69,6 +69,7 @@ const (
 type State struct {
 	// Release and registry journals use separate ConfigMap entries. Older
 	// coordinators rewrite state.json and would drop unfamiliar JSON fields.
+	MigrationApproval string            `json:"-"`
 	RegistryMigration RegistryMigration `json:"-"`
 	ReleaseWork       ReleaseWork       `json:"-"`
 	Updates           UpdateJournal     `json:"-"`

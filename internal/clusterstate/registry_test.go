@@ -86,9 +86,31 @@ func TestRegistryReleaseRequiresStorageBeforeFreeze(t *testing.T) {
 	seed.Capabilities = []string{layout.CapabilityApplication, layout.CapabilityDatabase, layout.CapabilityRegistry, layout.CapabilityEdge}
 	rev.Nodes["seed"] = seed
 	s.Revisions[rev.ID] = rev
-	_, err := RequestRelease(s, "v0.1.5", now)
+	_, err := RequestRelease(s, "v0.1.5", "", now)
 	require.ErrorContains(t, err, "object-storage")
 	require.Empty(t, s.CurrentOperation)
 	require.Empty(t, s.TargetRevision)
 	require.Equal(t, s.CandidateRevision, s.ConvergedRevision)
+}
+
+func TestRegistryApprovalBeforeFreezingAnyRelease(t *testing.T) {
+	now := time.Now()
+	s := upgradeReadyState(t, now)
+	const target = "v0.1.5"
+	_, _, err := RequestPlatformVersion(s, target, now)
+	require.ErrorContains(t, err, "approve")
+	for _, token := range []string{"", RegistryApprovalToken("v0.1.6", "")} {
+		_, err := RequestRelease(s, target, token, now)
+		require.ErrorContains(t, err, "approve")
+		require.Equal(t, s.ConvergedRevision, s.CandidateRevision)
+		require.Empty(t, s.CurrentOperation)
+		require.Empty(t, s.MigrationApproval)
+	}
+	op, err := RequestRelease(s, target, RegistryApprovalToken(target, ""), now)
+	require.NoError(t, err)
+	require.False(t, s.RegistryApprovalRequired(op))
+	s.MigrationApproval = ""
+	require.True(t, s.RegistryApprovalRequired(op))
+	s.RegistryMigration = RegistryMigration{ID: "copy", Phase: RegistryCopying, OperationID: op.ID}
+	require.False(t, s.RegistryApprovalRequired(op), "a migration already in progress must finish")
 }

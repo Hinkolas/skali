@@ -213,13 +213,13 @@ public struct DemoCluster: ClusterAPI {
         return updates.status()
     }
 
-    public func applyUpdate(version: String) async throws -> UpdateStatus {
+    public func applyUpdate(version: String, approval: String? = nil) async throws -> UpdateStatus {
         try requireAdmin()
         updates.start()
         return updates.status()
     }
 
-    public func resumeUpdate() async throws -> UpdateStatus {
+    public func resumeUpdate(approval: String? = nil) async throws -> UpdateStatus {
         try requireAdmin()
         updates.start()
         return updates.status()

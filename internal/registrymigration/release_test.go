@@ -39,7 +39,7 @@ func TestReleaseUsesPublishedIdentityAndTargetController(t *testing.T) {
 	})
 	require.NoError(t, err)
 	s.ConvergedRevision = s.CandidateRevision
-	op, err := clusterstate.RequestRelease(s, version.Version, now)
+	op, err := clusterstate.RequestRelease(s, version.Version, clusterstate.RegistryApprovalToken(version.Version, ""), now)
 	require.NoError(t, err)
 	op.Phase = clusterstate.OperationPlatform
 	s.Operations[op.ID] = op

@@ -10,6 +10,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/Hinkolas/skali/internal/clusterstate"
+	"github.com/Hinkolas/skali/internal/layout"
 )
 
 // ErrNotManaged means there is no reconciled cluster state to drive: the
@@ -52,6 +53,7 @@ type StepState struct {
 type OperationState struct {
 	// Inputs for the aggregate progress projection. Keep the operation wire
 	// format consumable by existing clients.
+	approvalRequired           bool
 	failedPhase, activity, k3s string
 	migration                  string
 	ID                         string      `json:"id"`
@@ -76,6 +78,7 @@ type Snapshot struct {
 	// PlatformVersion is the release the converged revision names; empty
 	// on clusters initialized by a dev build.
 	PlatformVersion string
+	RegistryBackend string
 	Nodes           []NodeState
 	// Operation is the current operation, or the most recent update when
 	// none is running, so a finished or failed update stays visible.
@@ -119,13 +122,13 @@ func (c *Cluster) Snapshot(ctx context.Context) (*Snapshot, error) {
 }
 
 // Apply requests the platform version; the coordinator takes it from there.
-func (c *Cluster) Apply(ctx context.Context, target string) (*Snapshot, error) {
+func (c *Cluster) Apply(ctx context.Context, target, approval string) (*Snapshot, error) {
 	store, err := c.store()
 	if err != nil {
 		return nil, err
 	}
 	state, err := store.Update(ctx, func(state *clusterstate.State) error {
-		_, err := clusterstate.RequestRelease(state, target, c.clock())
+		_, err := clusterstate.RequestRelease(state, target, approval, c.clock())
 		return err
 	})
 	if err != nil {
@@ -138,6 +141,10 @@ func project(state *clusterstate.State, now time.Time) *Snapshot {
 	snapshot := &Snapshot{Manageable: true}
 	if converged, err := state.Converged(); err == nil {
 		snapshot.PlatformVersion = converged.Platform.Version
+		snapshot.RegistryBackend = converged.Platform.RegistryBackend
+		if snapshot.RegistryBackend == "" && converged.Platform.Enabled {
+			snapshot.RegistryBackend = layout.RegistryFilesystem
+		}
 		for _, release := range state.Updates.Operations {
 			if release.Version == converged.Platform.Version && release.K3s != "" {
 				snapshot.ExpectedK3s = release.K3s
@@ -209,6 +216,7 @@ func projectOperation(state *clusterstate.State, operation clusterstate.Operatio
 		StartedAt: operation.StartedAt, UpdatedAt: operation.UpdatedAt,
 		Error: operation.LastError, Steps: []StepState{},
 	}
+	projected.approvalRequired = operation.Phase == clusterstate.OperationFailed && state.RegistryApprovalRequired(operation)
 	projected.failedPhase = operation.FailedPhase
 	projected.activity = operation.Activity
 	projected.k3s = state.Updates.Operations[operation.ID].K3s

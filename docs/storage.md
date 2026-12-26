@@ -172,7 +172,7 @@ If you cannot maintain the write pause, defer collection.
 ### Migrate a filesystem registry
 
 A [coordinated software update](updates.md#registry-migration-during-updates)
-handles this automatically on managed clusters. The elected controller
+handles this after you approve the registry write pause. The elected controller
 streams the data from the original registry pod. Another controller can
 resume the same copy if leadership changes.
 

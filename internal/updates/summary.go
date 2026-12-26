@@ -17,18 +17,61 @@ type Progress struct {
 	Phase    string `json:"phase"`
 }
 
+type Approval struct {
+	Token  string `json:"token"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+}
+
+func registryApproval(target, operationID string) *Approval {
+	return &Approval{
+		Token:  clusterstate.RegistryApprovalToken(target, operationID),
+		Title:  "Move registry images to internal S3",
+		Detail: "Pushes, imports and deletes pause while Skali copies and verifies every image. Pulls may briefly fail. Back up the registry and check storage capacity before starting. Skali keeps the original volume after the switch.",
+	}
+}
+
+// ApprovalFor also covers exact CLI targets outside the selected feed.
+func ApprovalFor(status *Status, target string) *Approval {
+	if target == status.Summary.TargetVersion {
+		return status.Summary.Approval
+	}
+	return approvalForRelease(status.Installed.RegistryBackend, target)
+}
+
+func approvalForRelease(backend, target string) *Approval {
+	if backend != "" && clusterstate.NeedsRegistryMigration(backend, target) {
+		return registryApproval(target, "")
+	}
+	return nil
+}
+
 type Summary struct {
-	State            string   `json:"state"`
-	ConvergedVersion string   `json:"converged_version,omitempty"`
-	TargetVersion    string   `json:"target_version,omitempty"`
-	Action           string   `json:"action"`
-	Detail           string   `json:"detail,omitempty"`
-	Progress         Progress `json:"progress"`
+	Approval         *Approval `json:"approval,omitempty"`
+	State            string    `json:"state"`
+	ConvergedVersion string    `json:"converged_version,omitempty"`
+	TargetVersion    string    `json:"target_version,omitempty"`
+	Action           string    `json:"action"`
+	Detail           string    `json:"detail,omitempty"`
+	Progress         Progress  `json:"progress"`
 }
 
 // summarize is shared by status, apply eligibility and automatic updates.
 // It never equates the product daemon's version with cluster convergence.
 func summarize(status *Status, expectedK3s string, now time.Time) Summary {
+	s := summarizeRelease(status, expectedK3s, now)
+	switch s.Action {
+	case "update", "finish":
+		s.Approval = approvalForRelease(status.Installed.RegistryBackend, s.TargetVersion)
+	case "retry":
+		if status.Operation.approvalRequired {
+			s.Approval = registryApproval(s.TargetVersion, status.Operation.ID)
+		}
+	}
+	return s
+}
+
+func summarizeRelease(status *Status, expectedK3s string, now time.Time) Summary {
 	s := Summary{State: "unknown", ConvergedVersion: status.Installed.PlatformVersion, Progress: Progress{Phase: "Preparing"}}
 	if !status.Managed {
 		s.Detail = status.Reason

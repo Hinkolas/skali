@@ -136,9 +136,9 @@ public protocol ClusterAPI: Sendable {
     /// Admin only: checks the release feed now.
     func scanForUpdates() async throws -> UpdateStatus
     /// Admin only, sudo: moves every node to `version`, controllers first.
-    func applyUpdate(version: String) async throws -> UpdateStatus
+    func applyUpdate(version: String, approval: String?) async throws -> UpdateStatus
     /// Admin only, sudo: continues a failed update's remaining steps.
-    func resumeUpdate() async throws -> UpdateStatus
+    func resumeUpdate(approval: String?) async throws -> UpdateStatus
     /// Opens a device request that re-confirms this session (sudo mode).
     func startDeviceReauth(clientLabel: String) async throws -> DeviceRequest
     func pollDevice(deviceCode: String) async throws -> DevicePoll
@@ -444,12 +444,15 @@ extension APIClient: ClusterAPI {
         try await post("v1/system/updates/scan")
     }
 
-    public func applyUpdate(version: String) async throws -> UpdateStatus {
-        try await post("v1/system/updates/apply", body: UpdateApply(version: version))
+    public func applyUpdate(version: String, approval: String? = nil) async throws -> UpdateStatus {
+        try await post("v1/system/updates/apply", body: UpdateApply(version: version, approval: approval))
     }
 
-    public func resumeUpdate() async throws -> UpdateStatus {
-        try await post("v1/system/updates/resume")
+    public func resumeUpdate(approval: String? = nil) async throws -> UpdateStatus {
+        if let approval {
+            return try await post("v1/system/updates/resume", body: ["approval": approval])
+        }
+        return try await post("v1/system/updates/resume")
     }
 
     public func startDeviceLogin(clientLabel: String) async throws -> DeviceRequest {
@@ -553,6 +556,7 @@ private struct DatabasePoolResponse: Decodable {
 
 private struct UpdateApply: Encodable {
     let version: String
+    let approval: String?
 }
 
 private struct DeviceStart: Encodable {

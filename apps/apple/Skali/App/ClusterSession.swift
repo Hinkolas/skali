@@ -391,12 +391,12 @@ final class ClusterSession {
     }
 
     /// Starts (or finishes) the update to the summary's target release.
-    func applyUpdate(version: String) async throws {
-        acceptUpdate(try await gated { try await self.api.applyUpdate(version: version) })
+    func applyUpdate(version: String, approval: String?) async throws {
+        acceptUpdate(try await gated { try await self.api.applyUpdate(version: version, approval: approval) })
     }
 
-    func resumeUpdate() async throws {
-        acceptUpdate(try await gated { try await self.api.resumeUpdate() })
+    func resumeUpdate(approval: String? = nil) async throws {
+        acceptUpdate(try await gated { try await self.api.resumeUpdate(approval: approval) })
     }
 
     func saveUpdateSettings(_ settings: UpdateSettings) async throws {

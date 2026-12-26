@@ -65,6 +65,13 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
             }
         }
 
+        public struct Approval: Codable, Hashable, Sendable {
+            public let title: String
+            public let detail: String
+            public let token: String
+        }
+
+        public let approval: Approval?
         public let state: State
         public let convergedVersion: String?
         public let targetVersion: String?
@@ -74,13 +81,14 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
 
         public init(
             state: State, convergedVersion: String? = nil, targetVersion: String? = nil,
-            action: Action = .none, detail: String? = nil,
+            action: Action = .none, detail: String? = nil, approval: Approval? = nil,
             progress: Progress = Progress(done: 0, total: 0, percent: 0, phase: "Preparing")
         ) {
             self.state = state
             self.convergedVersion = convergedVersion
             self.targetVersion = targetVersion
             self.action = action
+            self.approval = approval
             self.detail = detail
             self.progress = progress
         }

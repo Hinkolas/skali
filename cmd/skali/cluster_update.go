@@ -16,24 +16,34 @@ import (
 	"github.com/Hinkolas/skali/internal/version"
 )
 
-func confirmClusterUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, yes bool, target string) error {
+func confirmClusterUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, status *updates.Status, target string, yes, approveMigration bool) (string, error) {
+	title := "Update the whole cluster to " + target + "?"
+	var approval string
+	if required := updates.ApprovalFor(status, target); required != nil {
+		fmt.Fprintf(out, "%s\n%s\n", required.Title, required.Detail)
+		if yes && !approveMigration {
+			return "", errors.New("this update pauses registry writes. Pass --approve-registry-migration together with --yes to approve it")
+		}
+		title = "Approve the registry write pause and update to " + target + "?"
+		approval = required.Token
+	}
 	if yes {
-		return nil
+		return approval, nil
 	}
 	if !cliprompt.Interactive() {
-		return errors.New("non-interactive upgrade requires --yes")
+		return "", errors.New("non-interactive upgrade requires --yes")
 	}
-	accepted, err := promptSession(out, reader).Confirm(ctx, cliprompt.ConfirmOptions{Title: "Update the whole cluster to " + target + "?"})
+	accepted, err := promptSession(out, reader).Confirm(ctx, cliprompt.ConfirmOptions{Title: title})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !accepted {
-		return errors.New("cluster update cancelled; nothing was changed")
+		return "", errors.New("cluster update cancelled, nothing was changed")
 	}
-	return nil
+	return approval, nil
 }
 
-func runManagedUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, api *client.Client, target string, yes, wait bool) error {
+func runManagedUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, api *client.Client, target string, yes, wait, approveMigration bool) error {
 	status, err := api.UpdateStatus(ctx)
 	if err != nil {
 		return err
@@ -90,16 +100,17 @@ func runManagedUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, 
 	}
 	fmt.Fprintf(out, "Cluster: %s\nRelease: %s -> %s\nUpdates the platform and host services on all %d nodes, one node at a time.\n", api.Master(), status.Summary.ConvergedVersion, target, len(status.Nodes))
 	reportLegacyBuckets(ctx, out, api)
-	if err := confirmClusterUpdate(ctx, out, reader, yes, target); err != nil {
+	approval, err := confirmClusterUpdate(ctx, out, reader, status, target, yes, approveMigration)
+	if err != nil {
 		return err
 	}
 	retry := status.Summary.Action == "retry"
 	err = withReauth(ctx, out, reader, api, func() error {
 		var err error
 		if retry {
-			status, err = api.ResumeUpdate(ctx)
+			status, err = api.ResumeUpdate(ctx, approval)
 		} else {
-			status, err = api.ApplyUpdate(ctx, target)
+			status, err = api.ApplyUpdate(ctx, target, approval)
 		}
 		return err
 	})
@@ -173,7 +184,7 @@ func waitAPIUpdate(ctx context.Context, out io.Writer, api *client.Client, id st
 	}
 }
 
-func runRecoveryUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, target string, yes, wait bool) error {
+func runRecoveryUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, target string, yes, wait, approveMigration bool) error {
 	if target == "" {
 		return errors.New("--recover requires an exact --version")
 	}
@@ -209,7 +220,8 @@ func runRecoveryUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader,
 		}
 	}
 	fmt.Fprintf(out, "Recovery update to %s on all %d nodes. Deployment and backup activity cannot be checked; ensure those operations are stopped before continuing.\n", target, len(status.Nodes))
-	if err := confirmClusterUpdate(ctx, out, reader, yes, target); err != nil {
+	approval, err := confirmClusterUpdate(ctx, out, reader, status, target, yes, approveMigration)
+	if err != nil {
 		return err
 	}
 	var op clusterstate.Operation
@@ -219,12 +231,12 @@ func runRecoveryUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader,
 			if !clusterstate.IsReleaseOperation(state, current) || state.Revisions[current.TargetRevision].Platform.Version != target || current.Phase != clusterstate.OperationFailed {
 				return clusterstate.ErrOperationActive
 			}
-			resumed, err := clusterstate.ResumeRelease(state, time.Now())
+			resumed, err := clusterstate.ResumeRelease(state, approval, time.Now())
 			op = resumed
 			return err
 		}
 		var err error
-		op, err = clusterstate.RequestRelease(state, target, time.Now())
+		op, err = clusterstate.RequestRelease(state, target, approval, time.Now())
 		return err
 	})
 	if err != nil {

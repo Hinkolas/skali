@@ -94,3 +94,16 @@ test('server progress explains migrations and keeps verification failures on the
 	status.summary.progress.stage = 'verify';
 	expect(updateTracker(status)).toMatchObject({ index: 2, activity: 'Waiting for cp-1' });
 });
+
+test('disruptive updates always ask for review, including a retry from an older daemon', () => {
+	for (const action of ['update', 'finish', 'retry'] as const) {
+		const status = {
+			summary: {
+				state: action === 'retry' ? 'failed' : 'available',
+				action,
+				approval: { title: 'Move images', detail: 'Writes pause', token: 'release' }
+			}
+		} as UpdateStatus;
+		expect(updatePresentation(status).action).toBe('Review update');
+	}
+});

@@ -46,7 +46,7 @@ func TestManagedCLIUsesAggregateAction(t *testing.T) {
 			}))
 			defer server.Close()
 			var out bytes.Buffer
-			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false)
+			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false, false)
 			require.NoError(t, err)
 			if action == "update" {
 				require.Contains(t, paths, "POST /v1/system/updates/scan")
@@ -72,7 +72,7 @@ func TestManagedCLIPropagatesErrorsWithoutRecoveryFallback(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":{"code":"unavailable","message":"no"}}`))
 		}))
 		var out bytes.Buffer
-		err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false)
+		err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false, false)
 		require.Error(t, err)
 		require.Empty(t, out.String())
 		server.Close()
@@ -81,7 +81,7 @@ func TestManagedCLIPropagatesErrorsWithoutRecoveryFallback(t *testing.T) {
 
 func TestRecoveryRequiresExactVersionBeforeInspectingHost(t *testing.T) {
 	var out bytes.Buffer
-	err := runRecoveryUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), "", true, false)
+	err := runRecoveryUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), "", true, false, false)
 	require.ErrorContains(t, err, "requires an exact --version")
 }
 
@@ -94,7 +94,7 @@ func TestManagedCLIPrioritizesAcceptedTarget(t *testing.T) {
 	}))
 	defer server.Close()
 	var out bytes.Buffer
-	err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "v0.1.0-alpha.5", true, false)
+	err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "v0.1.0-alpha.5", true, false, false)
 	require.ErrorContains(t, err, "finish the running update")
 }
 
@@ -151,7 +151,7 @@ func TestManagedUpgradeHandsOffOnlyObservation(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	err = runManagedUpdate(ctx, &bytes.Buffer{}, bufio.NewReader(strings.NewReader("")), remoteClient(cfg, cfg.Remotes["target"]), "v0.5.0", true, true)
+	err = runManagedUpdate(ctx, &bytes.Buffer{}, bufio.NewReader(strings.NewReader("")), remoteClient(cfg, cfg.Remotes["target"]), "v0.5.0", true, true, false)
 	var dispatched *dispatchedExit
 	require.ErrorAs(t, err, &dispatched)
 	require.Zero(t, dispatched.code)
@@ -186,7 +186,7 @@ func TestManagedUpgradeRefusesTargetNewerThanHome(t *testing.T) {
 			}))
 			defer server.Close()
 			var out bytes.Buffer
-			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), scenario.target, true, false)
+			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), scenario.target, true, false, false)
 			require.EqualError(t, err, "cluster upgrade to v0.5.0 needs a skali at least that new; this is skali v0.4.0. Run skali upgrade --version v0.5.0 first, then skali cluster upgrade")
 			for _, path := range paths {
 				require.NotContains(t, path, "/apply")
@@ -260,7 +260,7 @@ func TestManagedCLIReportsLegacyBucketEndpoints(t *testing.T) {
 			}))
 			defer server.Close()
 			var out bytes.Buffer
-			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false)
+			err := runManagedUpdate(context.Background(), &out, bufio.NewReader(strings.NewReader("")), client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "", true, false, false)
 			require.NoError(t, err)
 			if role == "admin" {
 				require.Contains(t, out.String(), "1 bucket(s) still publish it")
@@ -275,4 +275,20 @@ func TestManagedCLIReportsLegacyBucketEndpoints(t *testing.T) {
 			require.Contains(t, out.String(), "Work continues")
 		})
 	}
+}
+
+func TestRegistryApprovalForExactTarget(t *testing.T) {
+	status := &updates.Status{Installed: updates.Installed{RegistryBackend: "filesystem"}}
+	var out bytes.Buffer
+	ctx := t.Context()
+	token, err := confirmClusterUpdate(ctx, &out, nil, status, "v0.1.4", true, false)
+	require.NoError(t, err)
+	require.Empty(t, token)
+	_, err = confirmClusterUpdate(ctx, &out, nil, status, "v0.1.5", true, false)
+	require.ErrorContains(t, err, "--approve-registry-migration")
+	require.Contains(t, out.String(), "Pushes")
+	token, err = confirmClusterUpdate(ctx, &out, nil, status, "v0.1.5", true, true)
+	require.NoError(t, err)
+	require.NotEmpty(t, token)
+	require.Contains(t, token, "v0.1.5")
 }

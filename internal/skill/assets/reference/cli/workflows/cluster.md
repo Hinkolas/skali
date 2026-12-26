@@ -23,7 +23,12 @@ A single storage node still has one copy of image data.
 For an existing filesystem registry, back up the source and verify storage
 placement and capacity before a coordinated `cluster upgrade`. Starting
 with v0.1.5, the update pauses writes, copies and verifies the images,
-then switches to S3. Retry an interrupted update through the update flow.
+then switches to S3. Automatic updates wait for approval. Approve
+interactively or pass `--yes --approve-registry-migration` for a planned
+unattended update. Retry an interrupted update through the update flow.
+If an older daemon submitted the operation without approval, use the new
+CLI on a controller with `--recover --version <target>` after checking
+that deployments and backups have stopped.
 Outside an active update, a reconciled installation can also run
 `cluster migrate-registry --yes` on the installation server.
 Repeat to resume. Use `--abort --yes` only before commit. After commit,

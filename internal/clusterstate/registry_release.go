@@ -13,14 +13,51 @@ import (
 )
 
 const (
+	migrationApprovalKey     = "migration-approval"
 	RegistryReleaseMigration = "registry-filesystem-to-s3"
 	RegistryReleaseVersion   = "v0.1.5-alpha.0"
 )
 
+// RegistryApprovalToken binds the operator's acknowledgement to the migration
+// and exact release. A retry of an older request must name its operation too.
+func RegistryApprovalToken(target, operationID string) string {
+	token := RegistryReleaseMigration + "@" + target
+	if operationID != "" {
+		token += "/" + operationID
+	}
+	return token
+}
+
+// NeedsRegistryMigration applies to an initialized platform. An absent
+// backend in a legacy record is filesystem storage.
+func NeedsRegistryMigration(backend, target string) bool {
+	return backend != layout.RegistryS3 && !version.Older(target, RegistryReleaseVersion)
+}
+
+// RegistryApprovalRequired is also checked by the target coordinator when
+// the request came from an older daemon. Never strand an in-flight copy.
+func (s *State) RegistryApprovalRequired(op Operation) bool {
+	from := s.Revisions[op.FromRevision].Platform
+	target := s.Revisions[op.TargetRevision].Platform.Version
+	return from.Enabled && NeedsRegistryMigration(from.RegistryBackend, target) &&
+		s.MigrationApproval != RegistryApprovalToken(target, op.ID) &&
+		!(s.RegistryMigration.OperationID == op.ID && s.RegistryMigration.ID != "")
+}
+
+func checkApproval(required bool, approval, target, operationID string) error {
+	if required && approval != RegistryApprovalToken(target, operationID) {
+		return fmt.Errorf("moving registry images to internal S3 pauses registry writes. Review the migration and explicitly approve the update to %s", target)
+	}
+	if !required && approval != "" {
+		return errors.New("migration approval no longer matches this update, refresh the update status")
+	}
+	return nil
+}
+
 // Reject unsupported layouts before freezing an update. Once the release
 // owns the cluster, an operator cannot apply a topology change to repair it.
 func checkRegistryRelease(from Revision, target string) error {
-	if version.Older(target, RegistryReleaseVersion) || from.Platform.RegistryBackend == layout.RegistryS3 {
+	if !NeedsRegistryMigration(from.Platform.RegistryBackend, target) {
 		return nil
 	}
 	if from.Platform.RegistryNode == "" {
@@ -58,6 +95,9 @@ func (c RegistryClaim) Check(s *State) error {
 func (s *State) BeginRegistryRelease(c RegistryClaim, owner, installationID, uid string, now time.Time) error {
 	if err := c.Check(s); err != nil {
 		return err
+	}
+	if s.RegistryApprovalRequired(s.Operations[c.OperationID]) {
+		return errors.New("registry migration has not been approved")
 	}
 	if installationID == "" || c.Action != MigrationPrepare || s.CheckRegistryIdle() != nil {
 		return ErrOperationActive

@@ -585,7 +585,7 @@ func runMenu(ctx context.Context, out *os.File, status *installer.Status) error 
 		case "tier":
 			return runTierFlow(ctx, out, reader, false)
 		case "upgrade":
-			return runUpgradeFlow(ctx, out, reader, false)
+			return runUpgradeFlow(ctx, out, reader, false, false)
 		case "repair":
 			return runRepairFlow(ctx, out, reader, false)
 		case "uninstall":

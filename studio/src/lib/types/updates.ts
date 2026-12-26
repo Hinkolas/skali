@@ -90,6 +90,7 @@ export interface UpdateStatus {
 		target_version?: string;
 		action: '' | 'update' | 'finish' | 'retry';
 		detail?: string;
+		approval?: { token: string; title: string; detail: string };
 		progress: {
 			done: number;
 			total: number;
@@ -99,7 +100,12 @@ export interface UpdateStatus {
 			activity?: string;
 		};
 	};
-	installed: { version: string; platform_version?: string; url?: string };
+	installed: {
+		version: string;
+		platform_version?: string;
+		registry_backend?: 's3' | 'filesystem';
+		url?: string;
+	};
 	channel: UpdateChannel;
 	auto_update: boolean;
 	last_checked_at: string | null;
@@ -156,8 +162,9 @@ export function updatePresentation(status: UpdateStatus) {
 	return {
 		title: summary ? labels[summary.state] : labels.unknown,
 		pill: summary ? pills[summary.state] : pills.unknown,
-		action:
-			summary?.action === 'finish'
+		action: summary?.approval
+			? 'Review update'
+			: summary?.action === 'finish'
 				? 'Finish update'
 				: summary?.action === 'retry'
 					? 'Retry'

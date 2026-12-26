@@ -32,6 +32,7 @@ func decodeDocument(data map[string]string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	state.MigrationApproval = data[migrationApprovalKey]
 	if raw := data[ReleaseWorkKey]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &state.ReleaseWork); err != nil {
 			return nil, fmt.Errorf("decode release work: %w", err)
@@ -66,7 +67,7 @@ func IsReleaseOperation(state *State, op Operation) bool {
 
 // RequestRelease creates an explicitly journaled update, including a repair
 // whose release already matches the converged revision. It never edits topology.
-func RequestRelease(state *State, target string, now time.Time) (Operation, error) {
+func RequestRelease(state *State, target, approval string, now time.Time) (Operation, error) {
 	if !version.IsRelease(target) {
 		return Operation{}, fmt.Errorf("%q is not a tagged release", target)
 	}
@@ -95,6 +96,9 @@ func RequestRelease(state *State, target string, now time.Time) (Operation, erro
 			}
 		}
 	}
+	if err := checkApproval(NeedsRegistryMigration(from.Platform.RegistryBackend, target), approval, target, ""); err != nil {
+		return Operation{}, err
+	}
 	revision, err := state.EditCandidate(now, func(_ map[string]RevisionNode, platform *PlatformState) error {
 		platform.Version = target
 		return nil
@@ -113,13 +117,17 @@ func RequestRelease(state *State, target string, now time.Time) (Operation, erro
 	if state.Updates.Operations == nil {
 		state.Updates.Operations = map[string]ReleaseUpdate{}
 	}
+	state.MigrationApproval = ""
+	if approval != "" {
+		state.MigrationApproval = RegistryApprovalToken(target, op.ID)
+	}
 	state.Operations[op.ID] = op
 	state.Updates.Operations[op.ID] = ReleaseUpdate{Version: target}
 	state.CurrentOperation, state.TargetRevision = op.ID, revision.ID
 	return op, nil
 }
 
-func ResumeRelease(state *State, now time.Time) (Operation, error) {
+func ResumeRelease(state *State, approval string, now time.Time) (Operation, error) {
 	op, ok := state.Operations[state.CurrentOperation]
 	if !ok || !IsReleaseOperation(state, op) || op.Phase != OperationFailed {
 		return Operation{}, ErrOperationActive
@@ -139,6 +147,9 @@ func ResumeRelease(state *State, now time.Time) (Operation, error) {
 				return Operation{}, fmt.Errorf("node %s runs %s; cannot resume update to %s", desired.Name, installed, target.Platform.Version)
 			}
 		}
+	}
+	if err := checkApproval(state.RegistryApprovalRequired(op), approval, target.Platform.Version, op.ID); err != nil {
+		return Operation{}, err
 	}
 	// Only the owning release can resume while the registry is fenced.
 	if err := state.CheckRegistryIdle(); err != nil && (state.RegistryMigration.OperationID != op.ID || !state.ReleaseWork.Pending(op.ID)) {
@@ -165,6 +176,9 @@ func ResumeRelease(state *State, now time.Time) (Operation, error) {
 			step.Phase, step.AttemptID, step.LastError, step.UpdatedAt = StepPending, "", "", now
 			resumed.NodeSteps[id] = step
 		}
+	}
+	if approval != "" {
+		state.MigrationApproval = approval
 	}
 	state.Operations[resumed.ID] = resumed
 	return resumed, nil

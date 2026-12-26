@@ -20,6 +20,17 @@ struct UpdateTests {
         #expect(status.clusterVersion == "v0.0.0-dev")
     }
 
+    @Test func decodesMigrationApprovalOnRetry() throws {
+        let json = """
+        {"state":"failed","action":"retry","target_version":"v0.1.5",
+         "approval":{"title":"Move images","detail":"Writes pause","token":"this-operation"},
+         "progress":{"done":1,"total":3,"percent":33,"phase":"Platform"}}
+        """
+        let summary = try JSONCoding.decoder.decode(UpdateStatus.Summary.self, from: Data(json.utf8))
+        #expect(summary.approval?.token == "this-operation")
+        #expect(summary.approval?.detail == "Writes pause")
+    }
+
     @Test func decodesARunningOperation() throws {
         let json = """
         {"summary":{"state":"updating","target_version":"v0.2.0","action":"",

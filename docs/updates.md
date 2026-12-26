@@ -51,8 +51,8 @@ configuration; using `sudo` may select root's separate configuration.
 
 **If the registry still uses a local volume**, review the
 [registry migration requirements](#registry-migration-during-updates)
-before accepting an update or enabling automatic updates. Registry writes
-pause while Skali moves images to S3.
+before accepting an update. Registry writes pause while Skali moves images
+to S3. Automated scripts must explicitly approve this migration.
 
 Before the confirmation the CLI also lists any bucket still published on the
 installation-wide S3 endpoint that older releases offered. Those buckets
@@ -92,9 +92,10 @@ The highest known installed release is the proposed finish target. A host
 behind an otherwise converged cluster also offers same-release repair.
 
 Newly detected divergence needs an explicit **Finish update**, even with
-automatic updates enabled. Automatic updates still install newly available
-releases on the selected channel. Once accepted, either kind of update
-continues through service restarts without another confirmation.
+automatic updates enabled. Daily checks still report releases that need
+migration approval. Skali installs other eligible releases automatically
+on the selected channel. An approval covers one update and survives
+service restarts and retries.
 
 A failed operation keeps completed work. Correct the error in **Update
 details**, then choose **Retry**, or run `skali cluster upgrade` again. Restore
@@ -128,14 +129,39 @@ migration IDs persist across releases and same-version repairs.
 
 Starting with the v0.1.5 release line, a coordinated update moves a managed
 filesystem registry to the cluster's internal S3 bucket. This includes
-single-server clusters, automatic updates and same-version repairs.
-Clusters already using S3 skip the copy. A single storage host still has
-one copy of the data.
+single-server clusters and same-version repairs. Clusters already using S3
+skip the copy and the approval step. A single storage host still has one
+copy of the data.
 
 Before updating, check the [storage and capacity requirements](storage.md#migrate-a-filesystem-registry).
 Apply any missing `object-storage` placement **before** starting the update.
-Older clients and servers may accept the update without checking placement.
-If you need to choose a maintenance window, turn off automatic updates first.
+
+In Studio or the Apple app, open **Software Update**, choose **Review update**
+and approve the migration during a maintenance window. The interactive CLI
+shows the same impact before confirmation. For an unattended update, pin
+your chosen release and explicitly approve the write pause. For example,
+
+```sh
+skali cluster upgrade --version v0.1.5 --yes --approve-registry-migration --wait
+```
+
+`--yes` alone cannot approve a migration. Skali checks approval again when
+it records the operation. An ordinary retry keeps that operation's approval.
+
+**Upgrading from an older daemon.** Older versions may start host upgrades
+automatically before they can show the warning. Disable automatic updates
+on those versions to control the maintenance window. The new coordinator
+stops before starting an unapproved migration. If the running daemon lacks
+approval support, check that deployments and backups are idle and use
+[controller recovery](#explicit-controller-recovery) with the new CLI.
+Use the exact target shown in the failed update. For example,
+
+```sh
+sudo skali cluster upgrade --recover --version v0.1.5 --approve-registry-migration --wait
+```
+
+This resumes the same operation. A copy already started by an earlier
+coordinator can finish without a new approval.
 
 The coordinator starts the target `skalid` image to provision the private
 bucket, pauses registry writes and verifies the copy and pull routes.

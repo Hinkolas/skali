@@ -8,7 +8,7 @@ struct SoftwareUpdateView: View {
     @Environment(ClusterSession.self) private var session
     @State private var nodesSheet: NodesSheet?
     @State private var busy = false
-    @State private var confirmingUpdate = false
+    @State private var pendingUpdate: UpdateStatus.Summary?
     @State private var error: String?
 
     var body: some View {
@@ -64,6 +64,18 @@ struct SoftwareUpdateView: View {
             UpdateProgressSection(status: status, disconnected: session.updatesDisconnected) { nodesSheet = NodesSheet(focusNode: $0) }
         }
 
+        if let approval = status.summary.approval {
+            Section("Approval Required") {
+                Label(approval.title, systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                Text(approval.detail)
+                if status.autoUpdate {
+                    Text("Automatic installation is waiting for your approval.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
         actionSection(status)
 
         if status.summary.state == .available, let latest = status.latest {
@@ -107,17 +119,17 @@ struct SoftwareUpdateView: View {
         case .update, .finish, .retry:
             Section {
                 Button {
-                    if summary.action == .retry {
+                    if summary.action == .retry && summary.approval == nil {
                         perform { try await session.resumeUpdate() }
                     } else {
-                        confirmingUpdate = true
+                        pendingUpdate = summary
                     }
                 } label: {
                     Group {
                         if busy {
                             ProgressView()
                         } else {
-                            Text(summary.action.title)
+                            Text(summary.approval == nil ? summary.action.title : "Review Update")
                         }
                     }
                     .font(.headline)
@@ -131,15 +143,26 @@ struct SoftwareUpdateView: View {
                 Text(actionFooter(status))
             }
             .confirmationDialog(
-                "\(summary.action == .finish ? "Finish the update to" : "Update to") Skali \(displayVersion(summary.targetVersion ?? ""))?",
-                isPresented: $confirmingUpdate, titleVisibility: .visible
-            ) {
-                Button(summary.action.title) {
-                    guard let target = summary.targetVersion else { return }
-                    perform { try await session.applyUpdate(version: target) }
+                "Update to Skali \(displayVersion(pendingUpdate?.targetVersion ?? ""))?",
+                isPresented: Binding { pendingUpdate != nil } set: { if !$0 { pendingUpdate = nil } },
+                titleVisibility: .visible, presenting: pendingUpdate
+            ) { selected in
+                Button(selected.approval == nil ? selected.action.title : "Approve Migration and Update") {
+                    guard let target = selected.targetVersion else { return }
+                    perform {
+                        if selected.action == .retry {
+                            try await session.resumeUpdate(approval: selected.approval?.token)
+                        } else {
+                            try await session.applyUpdate(version: target, approval: selected.approval?.token)
+                        }
+                    }
                 }
-            } message: {
-                Text("Every node moves to the new release one at a time, controllers first, and the control plane restarts. Running applications keep serving.")
+            } message: { selected in
+                if let approval = selected.approval {
+                    Text("\(approval.title). \(approval.detail)")
+                } else {
+                    Text("Every node moves to the new release one at a time, controllers first, and the control plane restarts. Running applications keep serving.")
+                }
             }
         case .none where summary.state != .updating:
             Section {

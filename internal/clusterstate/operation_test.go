@@ -209,11 +209,13 @@ func upgradeReadyState(t *testing.T, now time.Time) *State {
 	return state
 }
 
+// These version-only operations predate the registry migration. The
+// filesystem volume must remain pinned throughout the upgrade.
 func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	now := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 	state := upgradeReadyState(t, now)
 
-	plan, operation, err := RequestPlatformVersion(state, "v0.2.0", now)
+	plan, operation, err := RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	require.NotEmpty(t, operation.ID)
 	kinds := make([]ActionKind, 0, len(plan.Actions))
@@ -222,7 +224,7 @@ func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	}
 	require.Equal(t, []ActionKind{ActionUpgradeNode, ActionUpgradeNode, ActionUpgradeNode,
 		ActionReconcilePlatform}, kinds)
-	require.Equal(t, "v0.2.0", state.Revisions[state.TargetRevision].Platform.Version)
+	require.Equal(t, "v0.1.4", state.Revisions[state.TargetRevision].Platform.Version)
 	require.Equal(t, "seed", state.Revisions[state.TargetRevision].Platform.RegistryNode,
 		"the rest of the platform state rides along unchanged")
 
@@ -257,11 +259,11 @@ func TestRequestPlatformVersionUpgradesNodesSeriallyThenPlatform(t *testing.T) {
 	require.NoError(t, AdvancePlatform(state, true, "", now))
 	require.Equal(t, OperationVerifying, state.Operations[operation.ID].Phase)
 	require.NoError(t, CompleteOperation(state, now))
-	require.Equal(t, "v0.2.0", state.Platform.Version)
+	require.Equal(t, "v0.1.4", state.Platform.Version)
 	require.Empty(t, state.CurrentOperation)
 
 	// Repeating the same version is refused as not newer.
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "not newer")
 }
 
@@ -269,7 +271,7 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	now := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 
 	state := upgradeReadyState(t, now)
-	_, _, err := RequestPlatformVersion(state, "v0.2.0-3-gabc1234", now)
+	_, _, err := RequestPlatformVersion(state, "v0.1.4-3-gabc1234", now)
 	require.ErrorContains(t, err, "not a tagged release")
 
 	state = upgradeReadyState(t, now)
@@ -280,7 +282,7 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 	node := state.Nodes["agent-1"]
 	node.LastSeen = now.Add(-HeartbeatWindow - time.Second)
 	state.Nodes["agent-1"] = node
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "agent-1 has not reported")
 
 	state = upgradeReadyState(t, now)
@@ -289,18 +291,18 @@ func TestRequestPlatformVersionRefusals(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.ErrorContains(t, err, "staged but not applied")
 
 	state = upgradeReadyState(t, now)
-	_, _, err = RequestPlatformVersion(state, "v0.2.0", now)
+	_, _, err = RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	_, _, err = RequestPlatformVersion(state, "v0.3.0", now)
 	require.ErrorIs(t, err, ErrOperationActive)
 
 	// A failed upgrade step resumes without replaying the proven ones.
 	state = upgradeReadyState(t, now)
-	_, operation, err := RequestPlatformVersion(state, "v0.2.0", now)
+	_, operation, err := RequestPlatformVersion(state, "v0.1.4", now)
 	require.NoError(t, err)
 	require.NoError(t, StartNodeAction(state, "seed", "a1", now))
 	require.NoError(t, CompleteNodeAction(state, "seed", "a1", true, "", now))

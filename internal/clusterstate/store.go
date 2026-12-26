@@ -195,6 +195,13 @@ func encodeDocument(data map[string]string, state *State) error {
 	if err := write(UpdateJournalKey, state.Updates); err != nil {
 		return err
 	}
+	// Older controllers replace updates.json during their heartbeat. Keep
+	// approval separate so it survives a rolling host service update.
+	if state.MigrationApproval == "" {
+		delete(data, migrationApprovalKey)
+	} else {
+		data[migrationApprovalKey] = state.MigrationApproval
+	}
 	if state.ReleaseWork.OperationID != "" {
 		if err := write(ReleaseWorkKey, state.ReleaseWork); err != nil {
 			return err

@@ -44,7 +44,7 @@ func updateState(t *testing.T, now time.Time) *State {
 func TestReleaseRepairSerializesAndResumesElevenNodes(t *testing.T) {
 	now := time.Now()
 	state := updateState(t, now)
-	op, err := RequestRelease(state, "v0.1.0-alpha.4", now)
+	op, err := RequestRelease(state, "v0.1.0-alpha.4", "", now)
 	require.NoError(t, err)
 	require.Len(t, op.NodeSteps, 11)
 	require.True(t, IsReleaseOperation(state, op))
@@ -63,7 +63,7 @@ func TestReleaseRepairSerializesAndResumesElevenNodes(t *testing.T) {
 			require.NoError(t, StartNodeAction(state, id, attempt, now))
 			if i == 5 {
 				require.NoError(t, CompleteNodeAction(state, id, attempt, false, "download failed", now))
-				resumed, err := ResumeRelease(state, now)
+				resumed, err := ResumeRelease(state, "", now)
 				require.NoError(t, err)
 				require.Equal(t, op.ID, resumed.ID)
 				attempt += "-retry"
@@ -87,21 +87,21 @@ func TestReleaseRepairSerializesAndResumesElevenNodes(t *testing.T) {
 func TestReleaseRetryWaitsForDisconnectedNodeAndRejectsNewerHost(t *testing.T) {
 	now := time.Now()
 	state := updateState(t, now)
-	op, err := RequestRelease(state, "v0.1.0-alpha.5", now)
+	op, err := RequestRelease(state, "v0.1.0-alpha.5", "", now)
 	require.NoError(t, err)
 	require.NoError(t, FailOperation(state, "node disconnected", now))
 	node := state.Nodes["node-04"]
 	node.LastSeen = now.Add(-3 * time.Minute)
 	state.Nodes[node.ID] = node
-	_, err = ResumeRelease(state, now)
+	_, err = ResumeRelease(state, "", now)
 	require.ErrorContains(t, err, "not reported recently")
 	node.LastSeen, node.AgentVersion = now, "v0.1.0-alpha.6"
 	state.Nodes[node.ID] = node
-	_, err = ResumeRelease(state, now)
+	_, err = ResumeRelease(state, "", now)
 	require.ErrorContains(t, err, "cannot resume")
 	node.AgentVersion = "v0.1.0-alpha.4"
 	state.Nodes[node.ID] = node
-	resumed, err := ResumeRelease(state, now)
+	resumed, err := ResumeRelease(state, "", now)
 	require.NoError(t, err)
 	require.Equal(t, op.ID, resumed.ID)
 }
@@ -109,7 +109,7 @@ func TestReleaseRetryWaitsForDisconnectedNodeAndRejectsNewerHost(t *testing.T) {
 func TestReleaseRetryRevisitsOnlyCompletedNodesThatDrifted(t *testing.T) {
 	now := time.Now()
 	state := updateState(t, now)
-	op, err := RequestRelease(state, "v0.1.0-alpha.4", now)
+	op, err := RequestRelease(state, "v0.1.0-alpha.4", "", now)
 	require.NoError(t, err)
 	for _, id := range []string{"seed", "node-03"} {
 		require.NoError(t, StartNodeAction(state, id, id+"-attempt", now))
@@ -119,7 +119,7 @@ func TestReleaseRetryRevisitsOnlyCompletedNodesThatDrifted(t *testing.T) {
 	node := state.Nodes["node-03"]
 	node.AgentVersion = "v0.1.0-alpha.3"
 	state.Nodes[node.ID] = node
-	resumed, err := ResumeRelease(state, now)
+	resumed, err := ResumeRelease(state, "", now)
 	require.NoError(t, err)
 	require.Equal(t, op.ID, resumed.ID)
 	require.Equal(t, StepComplete, resumed.NodeSteps["seed"].Phase)
@@ -134,7 +134,8 @@ func TestAlpha4WriterPreservesNewUpdateJournal(t *testing.T) {
 	_, err := store.Bootstrap(ctx, updateState(t, now))
 	require.NoError(t, err)
 	state, err := store.Update(ctx, func(s *State) error {
-		_, err := RequestRelease(s, "v0.1.0-alpha.4", now)
+		_, err := RequestRelease(s, "v0.1.0-alpha.4", "", now)
+		s.MigrationApproval = RegistryApprovalToken("v0.1.5", s.CurrentOperation)
 		s.ReleaseWork = ReleaseWork{OperationID: s.CurrentOperation, Next: 1,
 			Tasks: []MigrationTask{{ID: "move", Action: MigrationRun}, {ID: "move", Action: MigrationVerify}}}
 		s.Updates.Coordinators = map[string]CoordinatorReport{"seed": {Version: "v0.1.0-alpha.4", LastSeen: now}}
@@ -155,6 +156,7 @@ func TestAlpha4WriterPreservesNewUpdateJournal(t *testing.T) {
 	require.NoError(t, err)
 	loaded, err := store.Load(ctx)
 	require.NoError(t, err)
+	require.Equal(t, state.MigrationApproval, loaded.MigrationApproval)
 	require.Equal(t, state.ReleaseWork, loaded.ReleaseWork)
 	require.Equal(t, state.Updates.Operations, loaded.Updates.Operations)
 	require.Equal(t, "v0.1.0-alpha.4", loaded.Updates.Coordinators["seed"].Version)

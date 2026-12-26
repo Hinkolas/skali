@@ -39,6 +39,11 @@ func FreezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan
 	if err := state.CheckRegistryIdle(); err != nil {
 		return Plan{}, Operation{}, err
 	}
+	// A topology apply cannot acknowledge a migration for a failed release.
+	if op, ok := state.Operations[state.CurrentOperation]; ok && op.Phase == OperationFailed &&
+		IsReleaseOperation(state, op) && state.RegistryApprovalRequired(op) {
+		return Plan{}, Operation{}, errors.New("approve the registry migration through skali cluster upgrade before resuming this update")
+	}
 	return freezeCandidate(state, rebalanceWorkloads, now)
 }
 
@@ -536,6 +541,10 @@ func RequestPlatformVersion(state *State, target string, now time.Time) (Plan, O
 	if converged.Platform.Version != "" && !version.Older(converged.Platform.Version, target) {
 		return Plan{}, Operation{}, fmt.Errorf("the platform already runs %s; %s is not newer",
 			converged.Platform.Version, target)
+	}
+	// This older version-only path cannot record an approval.
+	if NeedsRegistryMigration(converged.Platform.RegistryBackend, target) {
+		return Plan{}, Operation{}, errors.New("use skali cluster upgrade to approve the registry migration")
 	}
 	if _, err := state.EditCandidate(now, func(_ map[string]RevisionNode, platform *PlatformState) error {
 		platform.Version = target

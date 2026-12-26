@@ -33,7 +33,7 @@ func migrationStore(t *testing.T) (*clusterstate.Store, *clusterstate.State) {
 	require.NoError(t, err)
 	state.ConvergedRevision = state.CandidateRevision
 	state.Updates.Coordinators = map[string]clusterstate.CoordinatorReport{"cp": {LastSeen: now, Version: version.Version}}
-	op, err := clusterstate.RequestRelease(state, version.Version, now)
+	op, err := clusterstate.RequestRelease(state, version.Version, clusterstate.RegistryApprovalToken(version.Version, ""), now)
 	require.NoError(t, err)
 	require.NoError(t, clusterstate.StartNodeAction(state, "cp", "update", now))
 	require.NoError(t, clusterstate.CompleteNodeAction(state, "cp", "update", true, "", now))
@@ -100,7 +100,7 @@ func TestMigrationResumesFrozenPlanAndDefersCleanup(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, clusterstate.OperationFailed, current.Operations[id].Phase)
 		_, err = store.Update(ctx, func(s *clusterstate.State) error {
-			op, err := clusterstate.ResumeRelease(s, time.Now())
+			op, err := clusterstate.ResumeRelease(s, "", time.Now())
 			require.Equal(t, phase, op.Phase)
 			return err
 		})
@@ -324,7 +324,7 @@ func testRegistryRelease(t *testing.T, stopAfterCommit bool) {
 		_, _, err = clusterstate.FreezeCandidate(failed, false, time.Now())
 		require.Error(t, err)
 		_, err = store.Update(ctx, func(s *clusterstate.State) error {
-			resumed, err := clusterstate.ResumeRelease(s, time.Now())
+			resumed, err := clusterstate.ResumeRelease(s, "", time.Now())
 			require.Equal(t, id, resumed.ID)
 			return err
 		})
@@ -346,4 +346,42 @@ func testRegistryRelease(t *testing.T, stopAfterCommit bool) {
 	}
 	require.Equal(t, append(expected, "verify", "cleanup"), calls)
 	require.NoError(t, final.AdvanceRegistryMigration(root, clusterstate.RegistryRetired, time.Now()))
+}
+
+func TestOldUpdateStopsBeforeRegistryMigrationUntilApproved(t *testing.T) {
+	store, s := migrationStore(t)
+	ctx := t.Context()
+	id := s.CurrentOperation
+	// An older API and coordinator can upgrade nodes without recording approval.
+	s, err := store.Update(ctx, func(s *clusterstate.State) error {
+		s.MigrationApproval = ""
+		return nil
+	})
+	require.NoError(t, err)
+	err = (&CoordinatorDaemon{}).runMigrations(ctx, store, s, platformMigrations())
+	require.ErrorContains(t, err, "--approve-registry-migration")
+	s, err = store.Update(ctx, func(s *clusterstate.State) error {
+		require.Empty(t, s.ReleaseWork.Tasks)
+		require.Empty(t, s.RegistryMigration.ID)
+		return clusterstate.FailOperation(s, "needs approval", time.Now())
+	})
+	require.NoError(t, err)
+	_, _, err = clusterstate.FreezeCandidate(s, false, time.Now())
+	require.ErrorContains(t, err, "approve")
+	for _, token := range []string{"", clusterstate.RegistryApprovalToken(version.Version, "another")} {
+		_, err = clusterstate.ResumeRelease(s, token, time.Now())
+		require.ErrorContains(t, err, "explicitly approve")
+		require.Equal(t, clusterstate.OperationFailed, s.Operations[id].Phase)
+	}
+	_, err = store.Update(ctx, func(s *clusterstate.State) error {
+		_, err := clusterstate.ResumeRelease(s, clusterstate.RegistryApprovalToken(version.Version, id), time.Now())
+		return err
+	})
+	require.NoError(t, err)
+	s, err = store.Load(ctx)
+	require.NoError(t, err)
+	require.False(t, s.RegistryApprovalRequired(s.Operations[id]))
+	require.NoError(t, clusterstate.FailOperation(s, "network outage", time.Now()))
+	_, err = clusterstate.ResumeRelease(s, "", time.Now())
+	require.NoError(t, err)
 }

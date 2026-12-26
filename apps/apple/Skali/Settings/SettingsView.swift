@@ -179,7 +179,7 @@ private struct UpdateSettingsSection: View {
                 .pickerStyle(.menu)
             }
         } footer: {
-            Text("skalid checks the release feed once a day. Beta includes alpha, beta and release candidates.")
+            Text("Skali checks daily. Updates that pause registry writes wait for your approval. Beta includes alpha, beta and release candidates.")
         }
         .disabled(saving)
         .alert("Could Not Save", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {

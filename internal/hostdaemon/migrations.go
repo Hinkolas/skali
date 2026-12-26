@@ -130,6 +130,9 @@ func (d *CoordinatorDaemon) runMigrations(ctx context.Context, store *clustersta
 	if version.Version != target.Platform.Version {
 		return errLeaderStale
 	}
+	if state.RegistryApprovalRequired(op) {
+		return fmt.Errorf("moving registry images to S3 pauses writes and needs approval. Back up the registry and check available storage, then run sudo skali cluster upgrade --recover --version %s --approve-registry-migration on a controller with the new CLI", target.Platform.Version)
+	}
 	check := func(s *clusterstate.State) error {
 		active := s.Operations[id]
 		// Commit replaces the immutable target with an S3 snapshot at

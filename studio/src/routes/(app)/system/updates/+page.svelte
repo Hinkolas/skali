@@ -262,36 +262,37 @@
 	}
 
 	async function apply() {
-		const target = summary.target_version;
+		// Keep the acknowledgement bound to the exact release or retry shown
+		// in the dialog, even if a status refresh arrives while it is open.
+		const { target_version: target, approval, action } = summary;
+		const retry = action === 'retry';
 		if (!target) return;
-		const confirmed = await dialog.confirm({
-			variant: 'danger',
-			title: `${summary.action === 'finish' ? 'Finish update to' : 'Update to'} ${target}?`,
-			description:
-				'Every node moves to the new release one at a time, servers first, and the control plane restarts. Studio may briefly disconnect. You can close this page and return to check progress.',
-			confirmLabel: presentation.action
-		});
-		if (!confirmed) return;
-		busy = 'apply';
-		try {
-			status = await api.post<UpdateStatus>('/v1/system/updates/apply', { version: target });
-			disconnected = false;
-			toast.success(`Updating to ${target}`);
-		} catch (err) {
-			toast.error(describeError(err, 'Could not start the update'));
-		} finally {
-			busy = null;
+		if (!retry || approval) {
+			const confirmed = await dialog.confirm({
+				variant: 'danger',
+				title: `${action === 'finish' ? 'Finish update to' : retry ? 'Retry update to' : 'Update to'} ${target}?`,
+				description: approval
+					? `${approval.title}. ${approval.detail} The control plane also restarts during the update.`
+					: 'Every node moves to the new release one at a time, servers first, and the control plane restarts. Studio may briefly disconnect. You can close this page and return to check progress.',
+				confirmLabel: approval ? 'Approve migration and update' : presentation.action
+			});
+			if (!confirmed) return;
 		}
-	}
-
-	async function resume() {
-		busy = 'resume';
+		busy = retry ? 'resume' : 'apply';
 		try {
-			status = await api.post<UpdateStatus>('/v1/system/updates/resume');
+			const acknowledgement = approval ? { approval: approval.token } : undefined;
+			status = retry
+				? await api.post<UpdateStatus>('/v1/system/updates/resume', acknowledgement)
+				: await api.post<UpdateStatus>('/v1/system/updates/apply', {
+						version: target,
+						...acknowledgement
+					});
 			disconnected = false;
-			toast.success('Update resumed');
+			toast.success(retry ? 'Update resumed' : `Updating to ${target}`);
 		} catch (err) {
-			toast.error(describeError(err, 'Could not resume the update'));
+			toast.error(
+				describeError(err, retry ? 'Could not resume the update' : 'Could not start the update')
+			);
 		} finally {
 			busy = null;
 		}
@@ -369,38 +370,20 @@
 				<p class="text-text-muted mt-0.5 text-md">{hero.sub}</p>
 			</div>
 			<div class="flex flex-none items-center gap-2">
-				{#if summary.action === 'update'}
-					<Button variant="ghost" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
-						Check again
-					</Button>
+				{#if summary.action}
+					{#if summary.action === 'update'}
+						<Button variant="ghost" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
+							Check again
+						</Button>
+					{/if}
 					<Button
 						variant="primary"
 						onclick={apply}
-						busy={busy === 'apply'}
+						busy={busy === 'apply' || busy === 'resume'}
 						disabled={busy != null || !canUpdate}
-						title={updateTitle}
+						title={summary.action === 'retry' ? 'Continue the remaining update steps' : updateTitle}
 					>
-						Update now
-					</Button>
-				{:else if summary.action === 'finish'}
-					<Button
-						variant="primary"
-						onclick={apply}
-						busy={busy === 'apply'}
-						disabled={busy != null || !canUpdate}
-						title={updateTitle}
-					>
-						Finish update
-					</Button>
-				{:else if summary.action === 'retry'}
-					<Button
-						variant="primary"
-						onclick={resume}
-						busy={busy === 'resume'}
-						disabled={busy != null || !canUpdate}
-						title="Continue the remaining update steps"
-					>
-						Retry
+						{presentation.action}
 					</Button>
 				{:else if !running}
 					<Button variant="secondary" onclick={scan} busy={busy === 'scan'} disabled={busy != null}>
@@ -409,6 +392,26 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if summary.approval}
+			<div
+				class="border-status-warning/25 bg-status-warning/10 mt-4 flex items-start gap-3 rounded-[13px] border p-4"
+				role="status"
+			>
+				<TriangleAlert size={17} class="text-status-warning mt-0.5 flex-none" />
+				<div>
+					<p class="text-status-warning text-md font-medium">
+						{summary.approval.title} · Approval required
+					</p>
+					<p class="text-text-muted mt-1 text-md">{summary.approval.detail}</p>
+					{#if status.auto_update}
+						<p class="text-text-muted mt-1 text-md">
+							Automatic installation is waiting for your approval.
+						</p>
+					{/if}
+				</div>
+			</div>
+		{/if}
 
 		<!-- The reason updating is unavailable often is the status detail
 		     itself; say it once. -->
@@ -636,7 +639,7 @@
 				<Toggle
 					checked={status.auto_update}
 					label="Install updates automatically"
-					description="Install new releases for the whole cluster after the daily check. Incomplete updates require your attention."
+					description="Install releases after the daily check. Updates that pause registry writes wait for your approval."
 					disabled={busy != null}
 					onchange={(checked) => saveSettings(status.channel, checked)}
 				/>

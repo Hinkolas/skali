@@ -65,7 +65,8 @@ type Status struct {
 
 // Installed is what this daemon knows it runs.
 type Installed struct {
-	Version string `json:"version"`
+	RegistryBackend string `json:"registry_backend,omitempty"`
+	Version         string `json:"version"`
 	// PlatformVersion is the release the cluster state records; empty when
 	// unmanaged or initialized by a dev build.
 	PlatformVersion string `json:"platform_version,omitempty"`
@@ -213,6 +214,7 @@ func (s *Service) status(ctx context.Context, row store.UpdateSetting) (*Status,
 		status.Operation = snapshot.Operation
 		status.LastSuccessful = snapshot.LastSuccessful
 		status.Installed.PlatformVersion = snapshot.PlatformVersion
+		status.Installed.RegistryBackend = snapshot.RegistryBackend
 	}
 	expectedK3s := ""
 	if snapshot != nil {
@@ -320,7 +322,7 @@ func (s *Service) UpdateSettings(ctx context.Context, channel Channel, autoUpdat
 // Apply asks the coordinator to move the platform to target. Every refusal
 // is a typed error the API maps: unmanaged clusters, in-flight runs, a
 // version that is not newer, and the cluster state's own conditions.
-func (s *Service) Apply(ctx context.Context, target string) (*Status, error) {
+func (s *Service) Apply(ctx context.Context, target, approval string) (*Status, error) {
 	defer s.forgetHint()
 	if !version.IsRelease(target) {
 		return nil, &BlockedError{Reason: fmt.Sprintf("%q is not a tagged release", target)}
@@ -359,7 +361,7 @@ func (s *Service) Apply(ctx context.Context, target string) (*Status, error) {
 	if len(backups) > 0 {
 		return nil, ErrBusy
 	}
-	if _, err := s.Cluster.Apply(ctx, target); err != nil {
+	if _, err := s.Cluster.Apply(ctx, target, approval); err != nil {
 		if errors.Is(err, clusterstate.ErrOperationActive) {
 			return nil, err
 		}
@@ -372,7 +374,7 @@ func (s *Service) Apply(ctx context.Context, target string) (*Status, error) {
 // Resume re-freezes a failed update so its remaining steps run again; the
 // proven ones are never replayed. It is Apply for the operation that
 // already exists.
-func (s *Service) Resume(ctx context.Context) (*Status, error) {
+func (s *Service) Resume(ctx context.Context, approval string) (*Status, error) {
 	defer s.forgetHint()
 	if s.Cluster == nil || s.Cluster.Client == nil {
 		return nil, &BlockedError{Reason: "updates from the Studio need a coordinator-managed cluster"}
@@ -404,7 +406,7 @@ func (s *Service) Resume(ctx context.Context) (*Status, error) {
 		if !version.IsRelease(s.Version) || version.Older(target, s.Version) {
 			return fmt.Errorf("cannot resume update to %s while skalid runs %s", target, s.Version)
 		}
-		_, err := clusterstate.ResumeRelease(state, s.clock())
+		_, err := clusterstate.ResumeRelease(state, approval, s.clock())
 		return err
 	})
 	if err != nil {
@@ -474,13 +476,13 @@ func (s *Service) tick(ctx context.Context) {
 		s.log().WarnContext(ctx, "update scan failed", "kind", status.LastErrorKind, "err", status.LastError)
 		return
 	}
-	if !status.AutoUpdate || status.Summary.Action != "update" {
+	if !status.AutoUpdate || status.Summary.Action != "update" || status.Summary.Approval != nil {
 		return
 	}
 	if status.Operation != nil && !status.Operation.Settled() {
 		return
 	}
-	if _, err := s.Apply(tickCtx, status.Latest.Version); err != nil {
+	if _, err := s.Apply(tickCtx, status.Latest.Version, ""); err != nil {
 		s.log().InfoContext(ctx, "automatic update deferred", "target", status.Latest.Version, "reason", err)
 		return
 	}
