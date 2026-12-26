@@ -3,7 +3,9 @@ package registrymigration
 import (
 	"context"
 	"io"
+	"os"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -42,7 +44,16 @@ sleep 240`},
 	ctx, cancel := context.WithTimeout(t.Context(), 130*time.Second)
 	defer cancel()
 	var files int
-	err = streamArchive(ctx, client, namespace, pod.Name, func(archive io.Reader) error {
+	var starts []int64
+	err = streamArchive(ctx, func(blocks int64) (*archiveReader, error) {
+		starts = append(starts, blocks)
+		src := openArchive(ctx, client, namespace, pod.Name, blocks)
+		if len(starts) == 1 {
+			// Lose the API stream halfway through the third block.
+			src.data = io.MultiReader(io.LimitReader(src.data, 2*archiveBlock+archiveBlock/2), iotest.ErrReader(os.ErrDeadlineExceeded))
+		}
+		return src, nil
+	}, func(message string) error { t.Log(message); return nil }, func(archive io.Reader) error {
 		return walkTree(archive, func(key string, r io.Reader, size int64) error {
 			files++
 			require.Equal(t, tree+"test", key)
@@ -58,4 +69,5 @@ sleep 240`},
 	})
 	require.NoError(t, err)
 	require.Equal(t, 1, files)
+	require.Equal(t, []int64{0, 2}, starts)
 }

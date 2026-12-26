@@ -29,6 +29,10 @@ const archiveScript = `
 set -eo pipefail
 exec 3<&0 4>&1
 tar -C /var/lib/registry -cf - . </dev/null | (
+    if [ "$3" -gt 0 ]; then
+        prefix=$(dd bs="$1" count="$3" iflag=fullblock status=none | sha256sum)
+        printf '%.64s' "$prefix"
+    fi
     while read -r -t 600 request <&3; do
         [ "$request" = next ] || exit 1
         stats=$(dd bs="$1" count=1 iflag=fullblock status=noxfer 2>&1 >&4)
@@ -43,15 +47,14 @@ tar -C /var/lib/registry -cf - . </dev/null | (
 printf %s "$2"
 `
 
-func streamArchive(ctx context.Context, client *kube.Client, namespace, pod string, consume func(io.Reader) error) error {
+// On reconnect, hash the exact prefix of this same tar pipeline inside
+// the read-only pod. Only its digest crosses the API before the next block.
+func openArchive(ctx context.Context, client *kube.Client, namespace, pod string, blocks int64) *archiveReader {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stdin, requests := io.Pipe()
-	defer requests.Close()
 	stdout, data := io.Pipe()
-	defer stdout.Close()
 	go func() {
-		cmd := []string{"sh", "-c", archiveScript, "registry-archive", strconv.Itoa(archiveBlock), archiveEnd}
+		cmd := []string{"sh", "-c", archiveScript, "registry-archive", strconv.Itoa(archiveBlock), archiveEnd, strconv.FormatInt(blocks, 10)}
 		err := client.ExecStream(ctx, namespace, pod, "registry", cmd, kube.ExecStreamOptions{
 			Stdin: stdin, Stdout: data, Stderr: io.Discard,
 		})
@@ -63,10 +66,15 @@ func streamArchive(ctx context.Context, client *kube.Client, namespace, pod stri
 		}
 		data.CloseWithError(err)
 	}()
-	return consume(&archiveReader{requests: requests, data: stdout})
+	return &archiveReader{requests: requests, data: stdout, close: func() {
+		cancel()
+		requests.Close()
+		stdout.Close()
+	}}
 }
 
 type archiveReader struct {
+	close    func()
 	requests io.Writer
 	data     io.Reader
 	block    bytes.Buffer
