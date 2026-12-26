@@ -65,3 +65,24 @@ func TestProjectOperationPreservesIdentityAcrossHostnameReuse(t *testing.T) {
 		{NodeID: "old", Node: "worker", Action: clusterstate.NodeActionRemove, Phase: clusterstate.StepPending},
 	}, projected.Steps)
 }
+
+func TestRegistryCleanupStatus(t *testing.T) {
+	now := time.Now()
+	s := &clusterstate.State{Nodes: map[string]clusterstate.Node{"source": {Name: "host"}}}
+	j := &s.RegistryMigration
+	j.Phase, j.SourceNode = clusterstate.RegistryComplete, "source"
+	require.Nil(t, registryCleanup(s, now))
+	j.RetireAfter = now.Add(time.Hour)
+	c := registryCleanup(s, now)
+	require.Equal(t, "retained", c.State)
+	require.Equal(t, "host", c.Node)
+	require.Equal(t, j.RetireAfter, c.ScheduledAt)
+	require.Equal(t, "pending", registryCleanup(s, j.RetireAfter).State)
+	j.DeleteStartedAt = now
+	require.Equal(t, "reclaiming", registryCleanup(s, now).State)
+	j.RetireError = "S3 unavailable."
+	require.Equal(t, "blocked", registryCleanup(s, now).State)
+	j.RetireError = ""
+	j.Phase, j.RetiredAt = clusterstate.RegistryRetired, now
+	require.Equal(t, "retired", registryCleanup(s, now).State)
+}

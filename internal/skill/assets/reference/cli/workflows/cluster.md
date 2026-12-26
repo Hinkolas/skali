@@ -36,8 +36,11 @@ after checking that deployments and backups have stopped.
 Outside an active update, a reconciled installation can also run
 `cluster migrate-registry --yes` on the installation server.
 Repeat to resume. Use `--abort --yes` only before commit. After commit,
-repair forward on S3. Keep the source PVC until verified and archived.
-After explicit PVC removal, `--retire-source --yes` releases its host.
+repair forward on S3. Skali automatically deletes the original registry
+volume 24 hours after success if storage and identity checks pass.
+Check Software Update for cleanup status. To request earlier deletion,
+run `cluster migrate-registry --retire-source --yes` on the installation
+server. Skali verifies directory removal before releasing the host.
 
 `cluster token` issues a join invitation; `token list` and `token revoke`
 inspect/revoke invitations. `cluster join` accepts `--token`, `--token-file`

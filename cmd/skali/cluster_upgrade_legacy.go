@@ -64,7 +64,7 @@ func (d *dispatcher) runLegacyUpgrade(ctx context.Context, remote string, fetch 
 	legacy.environ = func() []string { return append(d.environ(), approvalReceiptEnv+"="+receipt) }
 	// The old API cannot store consent for a detached migration.
 	legacy.args = append(legacy.args, "--wait")
-	fmt.Fprintln(d.stderr, "Waiting for the new API to request approval. Registry writes stay enabled until then. Keep this terminal open to approve the migration.")
+	fmt.Fprintln(d.stderr, "Waiting for the new API to request approval. Registry writes stay enabled until then. After a successful update, Skali automatically deletes the original volume after 24 hours if S3 checks pass. Keep this terminal open to approve the migration.")
 	handled, code := legacy.runLoop(ctx, remote, fetch.version, fetch.path)
 	if code != exitApprovalRequested {
 		return handled, code

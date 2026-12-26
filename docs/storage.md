@@ -203,7 +203,10 @@ Skali copies the Distribution tree under a unique prefix in the private
 bucket, excluding unfinished uploads. It checks every object's SHA-256,
 then reads tags, revisions and their content through a separate read-only
 registry. It tests the stable node and public routes before committing
-S3 and enabling writes. The original PVC remains bound.
+S3 and enabling writes. Skali then pushes a unique test image, pulls it
+without a local cache, checks the bytes in the migration's S3 directory
+and deletes the test image through the registry. A failed check stops
+the update with the original PVC still bound.
 
 Use **Software update** or `skali cluster upgrade --wait` to follow the
 operation. If the update fails, correct the problem and retry the same
@@ -238,17 +241,41 @@ sudo skali cluster migrate-registry --yes
 
 ### Retire the original volume
 
-After either migration path, check pulls from a fresh client and test a
-push. Keep the old PVC and its host until the migration is accepted.
-After archiving the old volume and deliberately removing the
-`skali-system/skali-registry-data` PVC, run the following command on the
-installation server to release the host for removal.
+Skali retains the original registry volume for **24 hours** after the
+software update succeeds or the standalone migration finishes. This is
+a safety window for the pre-migration data. New pushes go only to S3.
+Take a separate backup before upgrading. Check **Software Update** in
+Studio or the Apple app, or run `sudo skali cluster status` on a controller
+to see the schedule and any cleanup problems.
+
+When the cluster is idle, the coordinator checks the installation and
+migration ID, SeaweedFS replication, the registry bucket and a migrated
+manifest blob when available. It repeats the push, pull and deletion test.
+It verifies the original claim and volume UIDs, the binding, the host and
+the default k3s `local-path` directory. It requires the `Delete` reclaim
+policy and checks that no pod references the claim. If a check fails,
+Skali keeps the source and retries. For example, garbage collection of
+the sampled manifest during retention can block cleanup. Investigate
+missing data before removing any storage manually.
+
+Skali deletes only the original `skali-system/skali-registry-data` claim
+with Kubernetes UID and resource version preconditions. The provisioner
+removes the data. Skali waits for the claim and volume to disappear and
+for the original host's agent to confirm the directory is gone before
+releasing the host for removal. Containerd image caches stay untouched.
+A restart or coordinator change resumes cleanup from the journal.
+
+To request **early deletion** after checking your backup and migrated
+images, run this on the installation server. The same checks apply.
 
 ```sh
 sudo skali cluster migrate-registry --retire-source --yes
 ```
 
-This command never deletes the claim for you.
+Migrations completed by earlier builds without a cleanup schedule keep
+their manual retirement procedure. After archiving and removing the
+original claim and volume yourself, run the same command to release
+the host. Skali never automatically deletes those older sources.
 
 ## Resizing
 

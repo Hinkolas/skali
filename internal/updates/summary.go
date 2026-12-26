@@ -28,7 +28,7 @@ func registryApproval(target, operationID string) *Approval {
 	return &Approval{
 		Token:  clusterstate.RegistryApprovalToken(target, operationID),
 		Title:  "Move registry images to internal S3",
-		Detail: "Pushes, imports and deletes pause while Skali copies and verifies every image. Pulls may briefly fail. Back up the registry and check storage capacity before starting. Skali keeps the original volume after the switch.",
+		Detail: "Pushes, imports and deletes pause while Skali copies and verifies every image. Pulls may briefly fail. Back up the registry and check storage capacity before starting. Skali automatically deletes the original volume after 24 hours if S3 checks pass.",
 	}
 }
 

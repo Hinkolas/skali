@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -112,6 +113,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			// action schedules this daemon's own removal seconds later.
 			continue
 		}
+		if uid := response.CheckRegistrySource; uid != "" && a.registrySourceGone(ctx, uid) {
+			pending.RegistrySourceGone = uid
+		}
 		delay := response.RetryAfter
 		if delay <= 0 || delay > time.Minute {
 			delay = time.Duration(config.PollSeconds) * time.Second
@@ -120,6 +124,19 @@ func (a *Agent) Run(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+func (a *Agent) registrySourceGone(ctx context.Context, uid string) bool {
+	path := clusterstate.RegistrySourcePath(uid)
+	if path == "" {
+		return false
+	}
+	parent, err := a.Runner.Stat(ctx, filepath.Dir(path))
+	if err != nil || !parent.Exists || !parent.Mode.IsDir() {
+		return false
+	}
+	info, err := a.Runner.Stat(ctx, path)
+	return err == nil && !info.Exists
 }
 
 func (a *Agent) renewIfNeeded(ctx context.Context, config installer.AgentConfig,

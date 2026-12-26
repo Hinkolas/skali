@@ -117,7 +117,7 @@ func (m *migration) release(ctx context.Context) error {
 	// Keep the source pin separate from the record renderTarget modifies.
 	source := *record
 	m.local = &source
-	uid, err := m.sourceClaim(ctx)
+	uid, pv, err := m.sourceBinding(ctx)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (m *migration) release(ctx context.Context) error {
 		case clusterstate.MigrationVerify:
 			return nil // Already published before the last coordinator stopped.
 		case clusterstate.MigrationCleanup:
-			if err := m.report(ctx, "Removing temporary registry resources. The original volume will be retained."); err != nil {
+			if err := m.report(ctx, "Removing temporary registry resources. The original volume stays bound during verification."); err != nil {
 				return err
 			}
 			return m.cleanup(ctx)
@@ -190,7 +190,12 @@ func (m *migration) release(ctx context.Context) error {
 			return m.renderTarget(ctx, record)
 		}
 		s, err = m.store.Update(ctx, func(state *clusterstate.State) error {
-			return state.BeginRegistryRelease(c, record.Node.Name, record.InstallationID, uid, time.Now())
+			if err := state.BeginRegistryRelease(c, record.Node.Name, record.InstallationID, uid, time.Now()); err != nil {
+				return err
+			}
+			j := &state.RegistryMigration
+			j.InstallationID, j.VolumeName, j.VolumeUID = record.InstallationID, pv.Name, string(pv.UID)
+			return nil
 		})
 		if err != nil {
 			return err

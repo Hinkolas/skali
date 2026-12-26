@@ -31,9 +31,55 @@ type RegistryMigration struct {
 	Owner          string
 	SourceNode     string
 	ClaimUID       string
+	// Only new migrations record the original PV before copying. A legacy
+	// journal must never opt in to automatic deletion on a later update.
+	VolumeName      string    `json:",omitempty"`
+	VolumeUID       string    `json:",omitempty"`
+	SampleDigest    string    `json:",omitempty"`
+	RetireAfter     time.Time `json:",omitzero"`
+	NextCheck       time.Time `json:",omitzero"`
+	DeleteLease     time.Time `json:",omitzero"`
+	DeleteStartedAt time.Time `json:",omitzero"`
+	AwaitingDisk    bool      `json:",omitempty"`
+	DiskConfirmed   bool      `json:",omitempty"`
+	RetireError     string    `json:",omitempty"`
+	RetiredAt       time.Time `json:",omitzero"`
+}
+
+// RegistrySourcePath recognizes only the default k3s local-path layout.
+// Agents derive this locally and never accept a filesystem path over RPC.
+func RegistrySourcePath(uid string) string {
+	id, err := uuid.Parse(uid)
+	if err != nil || id.String() != uid {
+		return ""
+	}
+	return "/var/lib/rancher/k3s/storage/pvc-" + uid + "_skali-system_skali-registry-data"
+}
+
+func (m *RegistryMigration) diskCheck(nodeID string) string {
+	if m.Phase == RegistryComplete && m.SourceNode == nodeID && m.AwaitingDisk && !m.DiskConfirmed {
+		return m.ClaimUID
+	}
+	return ""
+}
+
+func (m *RegistryMigration) scheduleRetirement(now time.Time) {
+	if m.Phase == RegistryComplete && m.VolumeUID != "" && m.RetireAfter.IsZero() {
+		m.RetireAfter = now.UTC().Add(24 * time.Hour)
+	}
+}
+
+func (s *State) RegistryCleanupDue(now time.Time) bool {
+	m := s.RegistryMigration
+	return m.Phase == RegistryComplete && !m.RetireAfter.IsZero() &&
+		(!m.DeleteStartedAt.IsZero() || !now.Before(m.RetireAfter)) && !now.Before(m.NextCheck) && !now.Before(m.DeleteLease) &&
+		s.CurrentOperation == "" && !s.Decommissioning && !s.ReconciliationPaused
 }
 
 func (s *State) CheckRegistryIdle() error {
+	if time.Now().Before(s.RegistryMigration.DeleteLease) {
+		return errors.New("registry source deletion is in progress")
+	}
 	switch s.RegistryMigration.Phase {
 	case "", RegistryAborted, RegistryComplete, RegistryRetired:
 		return nil
@@ -90,7 +136,7 @@ func (s *State) AdvanceRegistryMigration(id, phase string, now time.Time) error 
 		(m.Phase == RegistryPreparing || m.Phase == RegistryCopying) && phase == RegistryAborting,
 		m.Phase == RegistryAborting && phase == RegistryAborted,
 		m.Phase == RegistryCommitted && phase == RegistryComplete,
-		m.Phase == RegistryComplete && phase == RegistryRetired:
+		m.Phase == RegistryComplete && phase == RegistryRetired && m.RetireAfter.IsZero():
 	case m.Phase == RegistryCopying && phase == RegistryCommitted:
 		if s.CurrentOperation != "" || s.CandidateRevision != s.ConvergedRevision {
 			return ErrOperationActive
@@ -112,5 +158,8 @@ func (s *State) AdvanceRegistryMigration(id, phase string, now time.Time) error 
 		return fmt.Errorf("cannot change registry migration from %s to %s", m.Phase, phase)
 	}
 	m.Phase = phase
+	if phase == RegistryComplete {
+		m.scheduleRetirement(now)
+	}
 	return nil
 }

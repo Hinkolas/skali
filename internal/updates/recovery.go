@@ -30,7 +30,7 @@ func (c *Cluster) RecoveryStatus(ctx context.Context) (*Status, error) {
 		return nil, fmt.Errorf("cannot determine the deployed skalid release; refusing an unverified recovery target")
 	}
 	status := &Status{Installed: Installed{Version: installed, PlatformVersion: snapshot.PlatformVersion, RegistryBackend: snapshot.RegistryBackend},
-		Managed: true, Manageable: snapshot.Manageable, Reason: snapshot.Reason, Nodes: snapshot.Nodes, Operation: snapshot.Operation}
+		RegistryCleanup: snapshot.RegistryCleanup, Managed: true, Manageable: snapshot.Manageable, Reason: snapshot.Reason, Nodes: snapshot.Nodes, Operation: snapshot.Operation}
 	status.Summary = summarize(status, snapshot.ExpectedK3s, c.clock())
 	return status, nil
 }

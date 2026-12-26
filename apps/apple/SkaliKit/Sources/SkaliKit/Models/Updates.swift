@@ -121,13 +121,23 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
     /// The running update, or the last one.
     public let operation: UpdateOperation?
     public let lastSuccessful: UpdateOperation?
+    public let registryCleanup: RegistryCleanup?
+
+    public struct RegistryCleanup: Codable, Hashable, Sendable {
+        public let state: String
+        public let node: String
+        public let detail: String
+        public let scheduledAt: Date?
+        public let retiredAt: Date?
+    }
 
     public init(
         installed: Installed, summary: Summary, channel: ReleaseChannel, autoUpdate: Bool,
         lastCheckedAt: Date? = nil, lastError: String? = nil, lastErrorKind: String? = nil,
         latest: Release? = nil, updateAvailable: Bool = false, managed: Bool = true,
         manageable: Bool = true, reason: String? = nil, nodes: [UpdateNode] = [],
-        operation: UpdateOperation? = nil, lastSuccessful: UpdateOperation? = nil
+        operation: UpdateOperation? = nil, lastSuccessful: UpdateOperation? = nil,
+        registryCleanup: RegistryCleanup? = nil
     ) {
         self.installed = installed
         self.summary = summary
@@ -144,6 +154,7 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
         self.nodes = nodes
         self.operation = operation
         self.lastSuccessful = lastSuccessful
+        self.registryCleanup = registryCleanup
     }
 
     public init(from decoder: any Decoder) throws {
@@ -163,6 +174,7 @@ public struct UpdateStatus: Codable, Hashable, Sendable {
         reason = try container.decodeIfPresent(String.self, forKey: .reason)
         nodes = try container.decodeIfPresent([UpdateNode].self, forKey: .nodes) ?? []
         operation = try container.decodeIfPresent(UpdateOperation.self, forKey: .operation)
+        registryCleanup = try container.decodeIfPresent(RegistryCleanup.self, forKey: .registryCleanup)
         lastSuccessful = try container.decodeIfPresent(UpdateOperation.self, forKey: .lastSuccessful)
     }
 }

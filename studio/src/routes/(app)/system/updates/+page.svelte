@@ -393,6 +393,23 @@
 			</div>
 		</div>
 
+		{#if status.registry_cleanup}
+			{@const cleanup = status.registry_cleanup}
+			<div class="border-border-subtle mt-4 border-t pt-4 text-md" role="status">
+				<p class="font-medium" class:text-status-warning={cleanup.state === 'blocked'}>
+					Registry storage · {cleanup.node}
+					{#if cleanup.state === 'blocked'}
+						· Cleanup blocked
+					{:else if cleanup.scheduled_at}
+						· Cleanup scheduled for {formatDateTime(cleanup.scheduled_at)}
+					{:else if cleanup.retired_at}
+						· Removed {formatDateTime(cleanup.retired_at)}
+					{/if}
+				</p>
+				<p class="text-text-muted mt-1">{cleanup.detail}</p>
+			</div>
+		{/if}
+
 		{#if summary.approval}
 			<div
 				class="border-status-warning/25 bg-status-warning/10 mt-4 flex items-start gap-3 rounded-[13px] border p-4"

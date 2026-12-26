@@ -139,7 +139,8 @@ Apply any missing `object-storage` placement **before** starting the update.
 In Studio or the Apple app, open **Software Update**, choose **Review update**
 and approve the migration during a maintenance window. The interactive CLI
 shows the same impact before confirmation. For an unattended update, pin
-your chosen release and explicitly approve the write pause. For example,
+your chosen release and explicitly approve the write pause and automatic
+source deletion after the 24-hour retention period.
 
 ```sh
 skali cluster upgrade --version v0.1.5 --yes --approve-registry-migration --wait
@@ -188,7 +189,9 @@ If the update stops, fix the reported problem and choose **Retry** or repeat
 `skali cluster upgrade`. Leave the original volume and temporary resources
 in place. The standalone migration and abort commands cannot take over an
 active update. Skali removes the temporary registry after verification and
-keeps the original volume until [explicit source retirement](storage.md#retire-the-original-volume).
+schedules [automatic deletion of the original volume](storage.md#retire-the-original-volume)
+for 24 hours after the update succeeds. Software Update shows cleanup
+separately. A blocked cleanup leaves the completed update in place.
 
 ## Explicit controller recovery
 

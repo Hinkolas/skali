@@ -13,7 +13,7 @@ Update the whole managed cluster to one Skali release
 
 | Flag | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `--approve-registry-migration` | `bool` | `false` | approve the registry write pause and migration to internal S3 for this update |
+| `--approve-registry-migration` | `bool` | `false` | approve the registry write pause, S3 migration and automatic source deletion after 24 hours |
 | `--help`, `-h` | `bool` | `false` | help for upgrade |
 | `--hostd-bin` | `string` | `""` | Linux skali-hostd binary to install on managed nodes (source installs) (inherited) |
 | `--image-tar` | `string` | `""` | docker-save tar of the skalid image, imported into the node during init (source installs) (inherited) |

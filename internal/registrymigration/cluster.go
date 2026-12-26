@@ -29,22 +29,30 @@ import (
 )
 
 func (m *migration) sourceClaim(ctx context.Context) (string, error) {
+	uid, _, err := m.sourceBinding(ctx)
+	return uid, err
+}
+
+func (m *migration) sourceBinding(ctx context.Context) (string, *corev1.PersistentVolume, error) {
 	core := m.Clientset.CoreV1()
 	pvc, err := core.PersistentVolumeClaims(ns).Get(ctx, claimName, metav1.GetOptions{})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if pvc.DeletionTimestamp != nil || pvc.Status.Phase != corev1.ClaimBound || pvc.Spec.VolumeName == "" {
-		return "", errors.New("source registry claim is not bound")
+		return "", nil, errors.New("source registry claim is not bound")
 	}
 	pv, err := core.PersistentVolumes().Get(ctx, pvc.Spec.VolumeName, metav1.GetOptions{})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if pv.DeletionTimestamp != nil || pv.Status.Phase != corev1.VolumeBound || pv.Spec.ClaimRef == nil || pv.Spec.ClaimRef.UID != pvc.UID {
-		return "", errors.New("registry volume does not belong to the bound source claim")
+		return "", nil, errors.New("registry volume does not belong to the bound source claim")
 	}
-	return string(pvc.UID), nil
+	if m.journal.VolumeUID != "" && (string(pv.UID) != m.journal.VolumeUID || pv.Name != m.journal.VolumeName) {
+		return "", nil, errors.New("registry source volume was replaced")
+	}
+	return string(pvc.UID), pv, nil
 }
 
 func (m *migration) sourcePod(ctx context.Context, readonly bool) (string, error) {

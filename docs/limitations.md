@@ -147,7 +147,7 @@ database. A single storage node still has only one copy of image data.
 
 For older installations, a coordinated update [moves the registry to S3](storage.md#migrate-a-filesystem-registry)
 and pauses registry writes during the copy. `skali cluster node remove`
-protects the data node until you [retire the original volume](storage.md#retire-the-original-volume).
+protects the data node until Skali [retires the original volume](storage.md#retire-the-original-volume).
 
 ## Disaster recovery is manual
 

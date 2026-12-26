@@ -311,11 +311,7 @@ skalid:
 	checkStorage := func() {
 		t.Helper()
 		pvc := h.vmOK("sudo", "k3s", "kubectl", "get", "pvc", "skali-registry-data", "-n", "skali-system", "--ignore-not-found", "-o", "name")
-		if migrate {
-			require.Contains(t, pvc, "skali-registry-data")
-		} else {
-			require.Empty(t, strings.TrimSpace(pvc))
-		}
+		require.Empty(t, strings.TrimSpace(pvc))
 		h.vmOK("sudo", "grep", "-q", "^registryBackend: s3", "/var/lib/skali/installation.yaml")
 		h.vmOK("sudo", "k3s", "kubectl", "get", "secret", "skali-registry-s3", "-n", "skali-system", "-o", "name")
 	}
@@ -899,4 +895,18 @@ export SSL_CERT_FILE="$d/crt"
 	require.Equal(t, manifest, curl("-H", "Accept: "+mime, base+fmt.Sprintf("/manifests/sha256:%x", sha256.Sum256([]byte(manifest)))))
 	_, code := h.vm("sudo", "/tmp/skali", "cluster", "migrate-registry", "--abort", "--yes")
 	require.NotEqual(t, 0, code)
+	journal := func() clusterstate.RegistryMigration {
+		var m clusterstate.RegistryMigration
+		raw := h.vmOK("sudo", "k3s", "kubectl", "get", "configmap", clusterstate.StateName, "-n", clusterstate.Namespace, "-o", `jsonpath={.data.registry-migration\.json}`)
+		require.NoError(t, json.Unmarshal([]byte(raw), &m))
+		return m
+	}
+	require.True(t, journal().RetireAfter.After(time.Now().Add(23*time.Hour)))
+	path := clusterstate.RegistrySourcePath(strings.TrimSpace(before))
+	require.NotEmpty(t, path)
+	h.vmOK("sudo", "test", "-d", path)
+	h.vmOK("sudo", "/tmp/skali", "cluster", "migrate-registry", "--retire-source", "--yes")
+	require.Eventually(t, func() bool { return journal().Phase == clusterstate.RegistryRetired }, 2*time.Minute, 3*time.Second)
+	h.vmOK("sudo", "test", "!", "-e", path)
+	require.Equal(t, config, curl(base+"/blobs/"+hash))
 }

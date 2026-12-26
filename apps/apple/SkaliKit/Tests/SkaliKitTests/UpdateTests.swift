@@ -20,6 +20,16 @@ struct UpdateTests {
         #expect(status.clusterVersion == "v0.0.0-dev")
     }
 
+    @Test func decodesScheduledRegistryCleanup() throws {
+        let json = """
+        {"installed":{"version":"v0.1.5"},"channel":"stable","auto_update":false,
+         "registry_cleanup":{"state":"retained","node":"server","detail":"Waiting","scheduled_at":"2026-10-23T21:23:47Z"}}
+        """
+        let status = try JSONCoding.decoder.decode(UpdateStatus.self, from: Data(json.utf8))
+        #expect(status.registryCleanup?.node == "server")
+        #expect(status.registryCleanup?.scheduledAt != nil)
+    }
+
     @Test func decodesMigrationApprovalOnRetry() throws {
         let json = """
         {"state":"failed","action":"retry","target_version":"v0.1.5",

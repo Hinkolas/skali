@@ -183,3 +183,17 @@ func TestUpgradePersistsRecoveredStoragePlacement(t *testing.T) {
 	require.Contains(t, string(fake.FS[installer.K3sConfigPath]), layout.CapabilityLabel(layout.CapabilityObjectStorage)+"=true")
 	require.Contains(t, string(fake.FS[installer.K3sConfigPath]), "example.org/keep=yes")
 }
+
+func TestRegistryDirectoryConfirmation(t *testing.T) {
+	const uid = "4f0e442c-717b-4721-9468-4d729dc16a4e"
+	path := clusterstate.RegistrySourcePath(uid)
+	require.NotEmpty(t, path)
+	fake := &host.Fake{FS: map[string][]byte{path + "/docker": nil}}
+	a := Agent{Runner: fake}
+	require.False(t, a.registrySourceGone(t.Context(), uid))
+	delete(fake.FS, path+"/docker")
+	require.False(t, a.registrySourceGone(t.Context(), uid), "missing storage root is not confirmation")
+	fake.FS["/var/lib/rancher/k3s/storage/pvc-other"] = nil
+	require.True(t, a.registrySourceGone(t.Context(), uid))
+	require.False(t, a.registrySourceGone(t.Context(), "../../other"))
+}

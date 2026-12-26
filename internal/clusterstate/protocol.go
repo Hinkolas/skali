@@ -37,8 +37,9 @@ type EnrollResponse struct {
 }
 
 type AgentReport struct {
-	Phase      string `json:"phase"`
-	K3sVersion string `json:"k3sVersion,omitempty"`
+	RegistrySourceGone string `json:"registrySourceGone,omitempty"`
+	Phase              string `json:"phase"`
+	K3sVersion         string `json:"k3sVersion,omitempty"`
 	// AgentVersion is the running skali-hostd build, so the coordinator
 	// sees a node pick up a new binary after an upgrade action.
 	AgentVersion string `json:"agentVersion,omitempty"`
@@ -73,6 +74,7 @@ type AgentAction struct {
 }
 
 type AgentPollResponse struct {
+	CheckRegistrySource string        `json:"checkRegistrySource,omitempty"`
 	RegistryMigrationID string        `json:"registryMigrationId,omitempty"`
 	Action              AgentAction   `json:"action"`
 	Coordinators        []string      `json:"coordinators,omitempty"`

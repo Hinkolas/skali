@@ -76,6 +76,22 @@ struct SoftwareUpdateView: View {
             }
         }
 
+        if let cleanup = status.registryCleanup {
+            Section("Registry Storage") {
+                if cleanup.state == "blocked" {
+                    Label("Cleanup Blocked", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+                LabeledContent("Original Host", value: cleanup.node)
+                if let date = cleanup.scheduledAt {
+                    LabeledContent("Scheduled Cleanup", value: date.formatted())
+                } else if let date = cleanup.retiredAt {
+                    LabeledContent("Volume Removed", value: date.formatted())
+                }
+                Text(cleanup.detail).foregroundStyle(.secondary)
+            }
+        }
+
         actionSection(status)
 
         if status.summary.state == .available, let latest = status.latest {

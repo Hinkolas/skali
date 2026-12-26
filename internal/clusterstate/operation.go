@@ -602,6 +602,9 @@ func CompleteOperation(state *State, now time.Time) error {
 	state.Platform = target.Platform
 	state.TargetRevision = ""
 	state.CurrentOperation = ""
+	if state.RegistryMigration.OperationID == operation.ID {
+		state.RegistryMigration.scheduleRetirement(now)
+	}
 	if state.CandidateRevision == target.ID {
 		state.CandidateRevision = target.ID
 	}

@@ -6050,6 +6050,18 @@ components:
         - nodes
         - operation
       properties:
+        registry_cleanup:
+          type: object
+          description: Original filesystem registry volume after migration. Independent of update progress.
+          required: [state, node, detail]
+          properties:
+            state:
+              type: string
+              enum: [retained, pending, reclaiming, blocked, retired]
+            node: { type: string }
+            detail: { type: string }
+            scheduled_at: { type: string, format: date-time }
+            retired_at: { type: string, format: date-time }
         summary:
           type: object
           required: [state, action, progress]

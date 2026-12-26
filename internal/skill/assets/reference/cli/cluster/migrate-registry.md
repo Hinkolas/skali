@@ -9,7 +9,7 @@ Read with `skali skill read cli cluster migrate-registry`.
 skali cluster migrate-registry [flags]
 ```
 
-Run on the installation server. Pauses writes and discards unfinished uploads from the copy. Retry the same command after interruption. Before commit, --abort restores filesystem writes. Keep the original PVC until you have verified the migration.
+Run on the installation server. Pauses writes and discards unfinished uploads from the copy. Retry the same command after interruption. Before commit, --abort restores filesystem writes. Back up the registry first. Skali automatically deletes the original volume after 24 hours if S3 checks pass.
 
 | Flag | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Run on the installation server. Pauses writes and discards unfinished uploads fr
 | `--help`, `-h` | `bool` | `false` | help for migrate-registry |
 | `--hostd-bin` | `string` | `""` | Linux skali-hostd binary to install on managed nodes (source installs) (inherited) |
 | `--image-tar` | `string` | `""` | docker-save tar of the skalid image, imported into the node during init (source installs) (inherited) |
-| `--retire-source` | `bool` | `false` | Release the source host after explicit removal of its archived PVC |
+| `--retire-source` | `bool` | `false` | Request deletion of the original registry volume now, subject to the same safety checks |
 | `--verbose` | `bool` | `false` | show every recorded detail under live steps (TLS issuance fields, health snapshots) and dev proxy relay diagnostics (inherited) |
 | `--yes` | `bool` | `false` | Confirm the requested action |
 

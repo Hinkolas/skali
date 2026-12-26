@@ -22,7 +22,7 @@ const (
 // RegistryApprovalToken binds the operator's acknowledgement to the migration
 // and exact release. A retry of an older request must name its operation too.
 func RegistryApprovalToken(target, operationID string) string {
-	token := RegistryReleaseMigration + "@" + target
+	token := RegistryReleaseMigration + "-retire-24h@" + target
 	if operationID != "" {
 		token += "/" + operationID
 	}

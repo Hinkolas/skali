@@ -7,8 +7,6 @@ import (
 	"io"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Hinkolas/skali/internal/bundle"
@@ -32,16 +30,17 @@ const (
 
 type migration struct {
 	*kube.Client
-	out            io.Writer
-	runner         host.Runner
-	store          *clusterstate.Store
-	applier        bundle.Applier
-	local          *installer.Record
-	journal        clusterstate.RegistryMigration
-	source, target *bundle.Objects
-	profile        bundle.Profile
-	storageNodes   int
-	claim          *clusterstate.RegistryClaim
+	out             io.Writer
+	runner          host.Runner
+	store           *clusterstate.Store
+	applier         bundle.Applier
+	local           *installer.Record
+	journal         clusterstate.RegistryMigration
+	source, target  *bundle.Objects
+	profile         bundle.Profile
+	storageNodes    int
+	claim           *clusterstate.RegistryClaim
+	cleanupRevision string
 }
 
 // Run executes on the server that holds the installation record. The
@@ -105,17 +104,10 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 		return errors.New("run on the server holding the published installation record")
 	}
 	if retire {
-		if m.journal.Phase != clusterstate.RegistryComplete || record.RegistryMigrationID != m.journal.ID {
-			return errors.New("no completed registry migration to retire")
+		if record.RegistryMigrationID != m.journal.ID || record.RegistryBackend != layout.RegistryS3 {
+			return errors.New("published installation no longer matches the migrated registry")
 		}
-		_, err := m.Clientset.CoreV1().PersistentVolumeClaims(ns).Get(ctx, claimName, metav1.GetOptions{})
-		if err == nil {
-			return errors.New("archive and explicitly remove the retained skali-registry-data PVC before releasing its node")
-		}
-		if !apierrors.IsNotFound(err) {
-			return err
-		}
-		return m.advance(ctx, clusterstate.RegistryRetired)
+		return m.retire(ctx, state, true)
 	}
 	if m.journal.Phase == clusterstate.RegistryComplete || m.journal.Phase == clusterstate.RegistryRetired {
 		if abort {
@@ -156,7 +148,7 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 	if !ok || node.Name != record.RegistryNode || rev.Platform.RegistryBackend == layout.RegistryS3 {
 		return errors.New("registry source pin does not match the installation")
 	}
-	uid, err := m.sourceClaim(ctx)
+	uid, pv, err := m.sourceBinding(ctx)
 	if err != nil {
 		return err
 	}
@@ -181,7 +173,12 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 			if s.ConvergedRevision != rev.ID {
 				return errors.New("cluster changed before migration")
 			}
-			return s.BeginRegistryMigration(record.Node.Name, uid, time.Now())
+			if err := s.BeginRegistryMigration(record.Node.Name, uid, time.Now()); err != nil {
+				return err
+			}
+			j := &s.RegistryMigration
+			j.InstallationID, j.VolumeName, j.VolumeUID = record.InstallationID, pv.Name, string(pv.UID)
+			return nil
 		})
 		if err != nil {
 			return err
@@ -251,6 +248,9 @@ func (m *migration) renderTarget(ctx context.Context, r *installer.Record) error
 
 func (m *migration) advance(ctx context.Context, phase string) error {
 	state, err := m.store.Update(ctx, func(s *clusterstate.State) error {
+		if phase == clusterstate.RegistryCommitted {
+			s.RegistryMigration.SampleDigest = m.journal.SampleDigest
+		}
 		if m.claim != nil {
 			return s.AdvanceRegistryRelease(*m.claim, m.journal.ID, phase, time.Now())
 		}
@@ -259,6 +259,9 @@ func (m *migration) advance(ctx context.Context, phase string) error {
 	if err == nil {
 		m.journal = state.RegistryMigration
 		fmt.Fprintln(m.out, "Registry migration", phase)
+		if phase == clusterstate.RegistryComplete && !m.journal.RetireAfter.IsZero() {
+			fmt.Fprintln(m.out, "Automatic deletion of the original registry volume scheduled for", m.journal.RetireAfter.Format(time.RFC3339))
+		}
 	}
 	return err
 }
@@ -322,6 +325,12 @@ func (m *migration) transfer(ctx context.Context) error {
 	inv, err := m.copySource(ctx, dst)
 	if err != nil {
 		return err
+	}
+	for _, p := range inv.pulls {
+		if p.kind == "manifests" {
+			m.journal.SampleDigest = p.digest
+			break
+		}
 	}
 	fmt.Fprintf(m.out, "Verified %d files (%d bytes) in %s\n", len(inv.hashes), inv.bytes, dst.prefix)
 	if err := m.checkStore(ctx); err != nil {
@@ -402,6 +411,12 @@ func (m *migration) finish(ctx context.Context) error {
 	}
 	if err := m.serve(ctx, m.target); err != nil {
 		return err
+	}
+	if err := m.report(ctx, "Testing a push, pull and deletion on the writable S3 registry."); err != nil {
+		return err
+	}
+	if err := m.verifyWritable(ctx); err != nil {
+		return fmt.Errorf("verify writable S3 registry: %w", err)
 	}
 	if m.claim != nil {
 		// The normal rollout stamps the complete bundle. The release cleanup

@@ -47,8 +47,9 @@ type Settings struct {
 
 // Status is the whole document the Studio renders.
 type Status struct {
-	Summary   Summary   `json:"summary"`
-	Installed Installed `json:"installed"`
+	RegistryCleanup *RegistryCleanup `json:"registry_cleanup,omitempty"`
+	Summary         Summary          `json:"summary"`
+	Installed       Installed        `json:"installed"`
 	Settings
 	// UpdateAvailable includes an available release or an incomplete update.
 	UpdateAvailable bool `json:"update_available"`
@@ -211,6 +212,7 @@ func (s *Service) status(ctx context.Context, row store.UpdateSetting) (*Status,
 		status.Manageable = snapshot.Manageable
 		status.Reason = snapshot.Reason
 		status.Nodes = snapshot.Nodes
+		status.RegistryCleanup = snapshot.RegistryCleanup
 		status.Operation = snapshot.Operation
 		status.LastSuccessful = snapshot.LastSuccessful
 		status.Installed.PlatformVersion = snapshot.PlatformVersion

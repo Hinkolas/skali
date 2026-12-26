@@ -265,6 +265,7 @@ func testRegistryRelease(t *testing.T, stopAfterCommit bool) {
 			switch m.Action {
 			case clusterstate.MigrationPrepare:
 				require.NoError(t, s.BeginRegistryRelease(claim, "cp", "install", "pvc", now))
+				s.RegistryMigration.VolumeUID = "pv"
 				root = s.RegistryMigration.ID
 				require.NotEmpty(t, root)
 				require.Error(t, s.BeginRegistryMigration("cp", "pvc", now))
@@ -345,7 +346,8 @@ func testRegistryRelease(t *testing.T, stopAfterCommit bool) {
 		expected = append(expected, "run")
 	}
 	require.Equal(t, append(expected, "verify", "cleanup"), calls)
-	require.NoError(t, final.AdvanceRegistryMigration(root, clusterstate.RegistryRetired, time.Now()))
+	require.Equal(t, final.Operations[id].CompletedAt.Add(24*time.Hour), final.RegistryMigration.RetireAfter)
+	require.Error(t, final.AdvanceRegistryMigration(root, clusterstate.RegistryRetired, time.Now()))
 }
 
 func TestOldUpdateStopsBeforeRegistryMigrationUntilApproved(t *testing.T) {

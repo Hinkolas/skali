@@ -670,7 +670,7 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 		return err
 	}
 	if state.CurrentOperation == "" {
-		return nil
+		return registrymigration.ReconcileSource(ctx, store, d.Runner, state)
 	}
 	if state.Decommissioning || state.ReconciliationPaused {
 		return nil

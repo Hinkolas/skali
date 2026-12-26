@@ -32,25 +32,36 @@ func TestAgentPollDiscoversEveryActiveCoordinator(t *testing.T) {
 	}, now)
 	require.NoError(t, err)
 	store := &Store{Client: fake.NewSimpleClientset(), Now: func() time.Time { return now }}
+	state.RegistryMigration = RegistryMigration{ID: "migration", SourceNode: nodeID, ClaimUID: "original", Phase: RegistryComplete, AwaitingDisk: true}
 	_, err = store.Bootstrap(ctx, state)
 	require.NoError(t, err)
 
-	body, err := json.Marshal(AgentPollRequest{})
-	require.NoError(t, err)
-	request := httptest.NewRequest(http.MethodPost, "/v1/agent/poll", bytes.NewReader(body))
-	request.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{{
-		Subject: pkix.Name{
-			CommonName: nodeID, Organization: []string{"skali-nodes"},
-		},
-	}}}}
-	response := httptest.NewRecorder()
+	pollAgent := func(gone string) AgentPollResponse {
+		body, err := json.Marshal(AgentPollRequest{Report: AgentReport{RegistrySourceGone: gone}})
+		require.NoError(t, err)
+		request := httptest.NewRequest(http.MethodPost, "/v1/agent/poll", bytes.NewReader(body))
+		request.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{{
+			Subject: pkix.Name{
+				CommonName: nodeID, Organization: []string{"skali-nodes"},
+			},
+		}}}}
+		response := httptest.NewRecorder()
 
-	(&Coordinator{Store: store}).Handler().ServeHTTP(response, request)
+		(&Coordinator{Store: store}).Handler().ServeHTTP(response, request)
 
-	require.Equal(t, http.StatusOK, response.Code)
-	var poll AgentPollResponse
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &poll))
+		require.Equal(t, http.StatusOK, response.Code)
+		var poll AgentPollResponse
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &poll))
+		return poll
+	}
+	poll := pollAgent("")
 	require.Equal(t, []string{"https://10.1.0.3:6444"}, poll.Coordinators)
+	require.Equal(t, "original", poll.CheckRegistrySource)
+	require.Equal(t, "original", pollAgent("different").CheckRegistrySource)
+	require.Empty(t, pollAgent("original").CheckRegistrySource)
+	saved, err := store.Load(ctx)
+	require.NoError(t, err)
+	require.True(t, saved.RegistryMigration.DiskConfirmed)
 }
 
 func TestPinnedEnrollmentAndIdempotentCSRRetry(t *testing.T) {

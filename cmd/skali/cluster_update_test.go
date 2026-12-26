@@ -287,6 +287,7 @@ func TestRegistryApprovalForExactTarget(t *testing.T) {
 	_, err = confirmClusterUpdate(ctx, &out, nil, status, "v0.1.5", true, false)
 	require.ErrorContains(t, err, "--approve-registry-migration")
 	require.Contains(t, out.String(), "Pushes")
+	require.Contains(t, out.String(), "automatically deletes the original volume after 24 hours")
 	token, err = confirmClusterUpdate(ctx, &out, nil, status, "v0.1.5", true, true)
 	require.NoError(t, err)
 	require.NotEmpty(t, token)

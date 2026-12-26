@@ -76,6 +76,13 @@ export interface UpdateOperation {
 
 /** GET /v1/system/updates */
 export interface UpdateStatus {
+	registry_cleanup?: {
+		state: 'retained' | 'pending' | 'reclaiming' | 'blocked' | 'retired';
+		node: string;
+		detail: string;
+		scheduled_at?: string;
+		retired_at?: string;
+	};
 	summary: {
 		state:
 			| 'unknown'

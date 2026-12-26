@@ -65,7 +65,7 @@ func newClusterUpgradeCommand() *cobra.Command {
 			return runUpgradeFlow(command.Context(), out, reader, yes, approveMigration)
 		},
 	}
-	command.Flags().BoolVar(&approveMigration, "approve-registry-migration", false, "approve the registry write pause and migration to internal S3 for this update")
+	command.Flags().BoolVar(&approveMigration, "approve-registry-migration", false, "approve the registry write pause, S3 migration and automatic source deletion after 24 hours")
 	command.Flags().BoolVar(&yes, "yes", false, "skip the confirmation prompt")
 	command.Flags().BoolVar(&wait, "wait", false, "wait for the cluster update to complete")
 	command.Flags().BoolVar(&recover, "recover", false, "submit directly from a controller without API activity checks")

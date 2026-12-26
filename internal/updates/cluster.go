@@ -74,7 +74,8 @@ func (o *OperationState) Settled() bool {
 
 // Snapshot is what the Studio needs from the cluster state.
 type Snapshot struct {
-	ExpectedK3s string
+	RegistryCleanup *RegistryCleanup
+	ExpectedK3s     string
 	// PlatformVersion is the release the converged revision names; empty
 	// on clusters initialized by a dev build.
 	PlatformVersion string
@@ -137,8 +138,41 @@ func (c *Cluster) Apply(ctx context.Context, target, approval string) (*Snapshot
 	return project(state, c.clock()), nil
 }
 
+// RegistryCleanup is separate from release progress. Only fixed,
+// operator-facing reasons are persisted by the coordinator.
+type RegistryCleanup struct {
+	State       string    `json:"state"`
+	Node        string    `json:"node"`
+	Detail      string    `json:"detail"`
+	ScheduledAt time.Time `json:"scheduled_at,omitzero"`
+	RetiredAt   time.Time `json:"retired_at,omitzero"`
+}
+
+func registryCleanup(s *clusterstate.State, now time.Time) *RegistryCleanup {
+	j := s.RegistryMigration
+	if j.RetireAfter.IsZero() || (j.Phase != clusterstate.RegistryComplete && j.Phase != clusterstate.RegistryRetired) {
+		return nil
+	}
+	c := &RegistryCleanup{Node: s.Nodes[j.SourceNode].Name}
+	switch {
+	case j.Phase == clusterstate.RegistryRetired:
+		c.State, c.Detail, c.RetiredAt = "retired", "The original registry volume was removed and the host confirmed its directory is gone.", j.RetiredAt
+	case j.RetireError != "":
+		c.State, c.Detail = "blocked", j.RetireError+" Skali will retry automatically."
+	case j.AwaitingDisk:
+		c.State, c.Detail = "reclaiming", "Waiting for the original host to confirm removal of the registry directory."
+	case !j.DeleteStartedAt.IsZero():
+		c.State, c.Detail = "reclaiming", "Waiting for Kubernetes to remove the original registry claim and volume."
+	case now.Before(j.RetireAfter):
+		c.State, c.Detail, c.ScheduledAt = "retained", "Skali will recheck S3 before deleting the original volume.", j.RetireAfter
+	default:
+		c.State, c.Detail = "pending", "The retention period has ended. Cleanup waits for an idle cluster and successful S3 checks."
+	}
+	return c
+}
+
 func project(state *clusterstate.State, now time.Time) *Snapshot {
-	snapshot := &Snapshot{Manageable: true}
+	snapshot := &Snapshot{Manageable: true, RegistryCleanup: registryCleanup(state, now)}
 	if converged, err := state.Converged(); err == nil {
 		snapshot.PlatformVersion = converged.Platform.Version
 		snapshot.RegistryBackend = converged.Platform.RegistryBackend

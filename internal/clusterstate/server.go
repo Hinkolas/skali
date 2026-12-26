@@ -258,6 +258,10 @@ func (c *Coordinator) poll(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		node.LastSeen = c.Store.now()
+		if uid := request.Report.RegistrySourceGone; uid != "" && uid == state.RegistryMigration.diskCheck(nodeID) {
+			state.RegistryMigration.DiskConfirmed = true
+			state.RegistryMigration.NextCheck = time.Time{}
+		}
 		node.K3sVersion = request.Report.K3sVersion
 		if request.Report.AgentVersion != "" {
 			node.AgentVersion = request.Report.AgentVersion
@@ -310,7 +314,8 @@ func (c *Coordinator) poll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := AgentPollResponse{
-		Action: action, Coordinators: coordinatorEndpoints(state),
+		CheckRegistrySource: state.RegistryMigration.diskCheck(nodeID),
+		Action:              action, Coordinators: coordinatorEndpoints(state),
 		ConvergedRevision: state.ConvergedRevision,
 		TargetRevision:    state.TargetRevision, CandidateRevision: state.CandidateRevision,
 		OperationID: state.CurrentOperation, RetryAfter: 5 * time.Second,

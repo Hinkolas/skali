@@ -111,7 +111,9 @@ storage copy, bucket usage, volume capacity and metadata health.
 Set `SKALI_TEST_REGISTRY_STORAGE=migrate` to build the installer from the
 local `v0.1.4` Git tag in a temporary directory, start on the filesystem,
 migrate a cached image and verify its original digest, retained PVC
-identity and rollback boundary. The test uses a temporary TLS certificate
+identity and rollback boundary. It requests early retirement, waits for
+the source directory to disappear and pulls the migrated content again.
+The test uses a temporary TLS certificate
 and a private mount namespace for test DNS.
 
 To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
