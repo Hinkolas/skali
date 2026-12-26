@@ -22,6 +22,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/retry"
 
@@ -217,50 +218,46 @@ func encodeDocument(data map[string]string, state *State) error {
 // Update applies one compare-and-swap mutation. The callback can be retried
 // and therefore must only mutate the provided in-memory State.
 func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, error) {
-	var result *State
-	// RetryOnConflict treats cancellation as an interrupted backoff and
-	// returns the previous conflict (or nil). Preserve the actual error
-	// when a stale leader aborts its mutation or the request is canceled.
-	var interrupted error
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() (attemptErr error) {
-		defer func() {
-			if errors.Is(attemptErr, context.Canceled) || errors.Is(attemptErr, context.DeadlineExceeded) {
-				interrupted = attemptErr
-			}
-		}()
+	// Agent polls, coordinator heartbeats and release checkpoints all
+	// compete for this resourceVersion. Spread retries across the burst
+	// and revalidate the mutation against a fresh document every time.
+	backoff := wait.Backoff{Steps: 9, Duration: 10 * time.Millisecond, Factor: 1.6, Jitter: 1}
+	maps := s.Client.CoreV1().ConfigMaps(Namespace)
+	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
-		configMap, err := s.Client.CoreV1().ConfigMaps(Namespace).
-			Get(ctx, StateName, metav1.GetOptions{})
+		configMap, err := maps.Get(ctx, StateName, metav1.GetOptions{})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		state, err := decodeDocument(configMap.Data)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := mutate(state); err != nil {
-			return err
+			return nil, err
 		}
 		state.UpdatedAt = s.now()
 		if err := encodeDocument(configMap.Data, state); err != nil {
-			return err
+			return nil, err
 		}
-		if _, err := s.Client.CoreV1().ConfigMaps(Namespace).
-			Update(ctx, configMap, metav1.UpdateOptions{}); err != nil {
-			return err
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		result = state
-		return nil
-	})
-	if interrupted != nil {
-		return nil, interrupted
+		_, err = maps.Update(ctx, configMap, metav1.UpdateOptions{})
+		if err == nil {
+			return state, nil
+		}
+		if !apierrors.IsConflict(err) || backoff.Steps == 0 {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(backoff.Step()):
+		}
 	}
-	if apierrors.IsConflict(err) {
-		return nil, apierrors.NewConflict(stateResource, StateName, err)
-	}
-	return result, err
 }
 
 // upsertResource writes one last-writer-wins mirror ConfigMap. Mirrors are
@@ -268,7 +265,6 @@ func (s *Store) Update(ctx context.Context, mutate func(*State) error) (*State, 
 // so create/update conflicts are re-read and retried.
 func (s *Store) upsertResource(ctx context.Context, name, label, key, value string) error {
 	configMaps := s.Client.CoreV1().ConfigMaps(Namespace)
-	resource := schema.GroupResource{Resource: "configmaps"}
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		current, err := configMaps.Get(ctx, name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -279,7 +275,7 @@ func (s *Store) upsertResource(ctx context.Context, name, label, key, value stri
 				Data: map[string]string{key: value},
 			}, metav1.CreateOptions{})
 			if apierrors.IsAlreadyExists(err) {
-				return apierrors.NewConflict(resource, name, err)
+				return apierrors.NewConflict(stateResource, name, err)
 			}
 			return err
 		}

@@ -7,6 +7,8 @@ import (
 	"io"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/Hinkolas/skali/internal/bundle"
 	"github.com/Hinkolas/skali/internal/clusterstate"
 	"github.com/Hinkolas/skali/internal/installer"
@@ -241,17 +243,36 @@ func (m *migration) report(ctx context.Context, message string) error {
 	if m.claim == nil {
 		return nil
 	}
-	_, err := m.store.Update(ctx, func(s *clusterstate.State) error {
+	check := func(s *clusterstate.State) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := m.claim.Check(s); err != nil {
 			return err
 		}
 		if s.RegistryMigration.ID != m.journal.ID || s.RegistryMigration.Phase != m.journal.Phase {
 			return context.Canceled
 		}
+		return nil
+	}
+	_, err := m.store.Update(ctx, func(s *clusterstate.State) error {
+		if err := check(s); err != nil {
+			return err
+		}
 		op := s.Operations[s.CurrentOperation]
 		op.Activity, op.UpdatedAt = message, time.Now().UTC().Truncate(time.Second)
 		s.Operations[op.ID] = op
 		return nil
 	})
-	return err
+	if !apierrors.IsConflict(err) {
+		return err
+	}
+	// Only the display message may be dropped. A competing writer could
+	// have invalidated this attempt on the last conflict. Recheck both
+	// fences before continuing. Journal transitions still require a write.
+	current, err := m.store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	return check(current)
 }
