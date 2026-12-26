@@ -181,7 +181,16 @@ at least one node has the `object-storage` capability, and each controller
 can reach the public registry hostname with a trusted certificate. Back
 up the source and keep all storage nodes available. Allow at least twice
 the current registry disk usage plus 64 MiB free on each storage server
-for replication and temporary copies. Other workloads may consume that space.
+for replication and temporary copies. On the controller, measure the
+source with the same command Skali runs in the registry container.
+
+```sh
+sudo k3s kubectl -n skali-system exec deployment/skali-registry -c registry -- du -sk /var/lib/registry
+```
+
+The result is in KiB. Node image usage measures the container runtime
+cache and cannot tell you the size of the registry. Other workloads may
+consume free space during migration.
 
 Pause deployments, cache imports and any external garbage collection.
 Choose a maintenance window long enough to read the entire registry
@@ -199,7 +208,12 @@ S3 and enabling writes. The original PVC remains bound.
 Use **Software update** or `skali cluster upgrade --wait` to follow the
 operation. If the update fails, correct the problem and retry the same
 software update. Registry writes may remain paused until it succeeds.
-After S3 is committed, retries finish the rollout on S3.
+Before commit, a retry reads the frozen source and checks existing S3
+objects by size and SHA-256. It reserves twice the bytes still missing or
+damaged plus 64 MiB free on each storage server. Skali copies those files
+again, then verifies the entire copy. Unexpected keys, invalid source
+digests and failed reads stop the retry. This extra pass can extend the
+write pause. After S3 is committed, retries finish the rollout on S3.
 
 ### Standalone migration recovery
 

@@ -337,6 +337,9 @@ func TestRetryOfUnapprovedLegacyRequest(t *testing.T) {
 			return err
 		}
 		s.MigrationApproval = "" // Older request without a recorded decision.
+		op := s.Operations[s.CurrentOperation]
+		op.AwaitingRegistryApproval = true
+		s.Operations[op.ID] = op
 		return clusterstate.FailOperation(s, "approval required", now)
 	})
 	require.NoError(t, err)
@@ -344,6 +347,7 @@ func TestRetryOfUnapprovedLegacyRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "retry", status.Summary.Action)
 	require.NotNil(t, status.Summary.Approval)
+	require.True(t, status.Summary.Approval.Waiting)
 	token := status.Summary.Approval.Token
 	require.Contains(t, token, s.CurrentOperation)
 	for _, stale := range []string{"", initial} {

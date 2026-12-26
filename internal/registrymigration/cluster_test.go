@@ -1,6 +1,7 @@
 package registrymigration
 
 import (
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,8 @@ func TestMigrationResourceOwnership(t *testing.T) {
 	uid, err := m.sourceClaim(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "uid", uid)
+	m.journal.ClaimUID = "old-uid"
+	require.ErrorContains(t, m.stream(ctx, func(io.Reader) error { t.Fatal("streamed a replaced volume"); return nil }), "source claim was replaced")
 	core := client.CoreV1()
 	pv.Spec.ClaimRef.UID = "different"
 	_, err = core.PersistentVolumes().Update(ctx, pv, metav1.UpdateOptions{})

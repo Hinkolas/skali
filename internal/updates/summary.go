@@ -18,9 +18,10 @@ type Progress struct {
 }
 
 type Approval struct {
-	Token  string `json:"token"`
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
+	Waiting bool   `json:"waiting,omitempty"`
+	Token   string `json:"token"`
+	Title   string `json:"title"`
+	Detail  string `json:"detail"`
 }
 
 func registryApproval(target, operationID string) *Approval {
@@ -66,6 +67,7 @@ func summarize(status *Status, expectedK3s string, now time.Time) Summary {
 	case "retry":
 		if status.Operation.approvalRequired {
 			s.Approval = registryApproval(s.TargetVersion, status.Operation.ID)
+			s.Approval.Waiting = status.Operation.waitingForApproval
 		}
 	}
 	return s

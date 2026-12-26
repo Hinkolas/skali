@@ -360,12 +360,14 @@ func TestOldUpdateStopsBeforeRegistryMigrationUntilApproved(t *testing.T) {
 	require.NoError(t, err)
 	err = (&CoordinatorDaemon{}).runMigrations(ctx, store, s, platformMigrations())
 	require.ErrorContains(t, err, "--approve-registry-migration")
+	stop := err
 	s, err = store.Update(ctx, func(s *clusterstate.State) error {
 		require.Empty(t, s.ReleaseWork.Tasks)
 		require.Empty(t, s.RegistryMigration.ID)
-		return clusterstate.FailOperation(s, "needs approval", time.Now())
+		return recordFailure(s, id, stop)
 	})
 	require.NoError(t, err)
+	require.True(t, s.Operations[id].AwaitingRegistryApproval)
 	_, _, err = clusterstate.FreezeCandidate(s, false, time.Now())
 	require.ErrorContains(t, err, "approve")
 	for _, token := range []string{"", clusterstate.RegistryApprovalToken(version.Version, "another")} {
@@ -381,6 +383,7 @@ func TestOldUpdateStopsBeforeRegistryMigrationUntilApproved(t *testing.T) {
 	s, err = store.Load(ctx)
 	require.NoError(t, err)
 	require.False(t, s.RegistryApprovalRequired(s.Operations[id]))
+	require.False(t, s.Operations[id].AwaitingRegistryApproval)
 	require.NoError(t, clusterstate.FailOperation(s, "network outage", time.Now()))
 	_, err = clusterstate.ResumeRelease(s, "", time.Now())
 	require.NoError(t, err)

@@ -65,6 +65,7 @@ func freezeCandidate(state *State, rebalanceWorkloads bool, now time.Time) (Plan
 						operation.Phase = OperationVerifying
 					}
 				}
+				operation.AwaitingRegistryApproval = false
 				operation.FailedPhase = ""
 				operation.Activity = ""
 				operation.LastError = ""

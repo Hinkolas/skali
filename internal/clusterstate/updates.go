@@ -155,6 +155,9 @@ func ResumeRelease(state *State, approval string, now time.Time) (Operation, err
 	if err := state.CheckRegistryIdle(); err != nil && (state.RegistryMigration.OperationID != op.ID || !state.ReleaseWork.Pending(op.ID)) {
 		return Operation{}, err
 	}
+	if err := state.repairRegistryPlacement(op, now); err != nil {
+		return Operation{}, err
+	}
 	_, resumed, err := freezeCandidate(state, op.RebalanceWorkloads, now)
 	if err != nil {
 		return Operation{}, err

@@ -69,14 +69,51 @@ func digest(r io.Reader) (string, error) {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
 }
 
-// Stream directly from the read-only mount. No extraction, local disk
-// staging, ETag assumptions or repository enumeration via the catalog.
-func copyTree(ctx context.Context, archive io.Reader, dst destination, verified func(int, int64) error) (inventory, error) {
-	inv := inventory{hashes: map[string]string{}}
-	existing, err := dst.list(ctx)
-	if err != nil {
-		return inv, err
+// A retry reads the fenced source once to size the remaining work. Only
+// exact, verified matches count as reusable. Never credit unrelated keys,
+// or treat a failed S3 read as permission to overwrite an object.
+type copyPlan struct {
+	reuse     map[string]int64
+	remaining int64
+}
+
+func planRetry(ctx context.Context, archive io.Reader, dst destination, existing map[string]int64) (copyPlan, error) {
+	plan := copyPlan{reuse: make(map[string]int64)}
+	err := walkTree(archive, func(key string, r io.Reader, size int64) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		sum, err := digest(r)
+		if err != nil {
+			return err
+		}
+		if err := checkBlob(key, sum); err != nil {
+			return err
+		}
+		if n, ok := existing[key]; ok {
+			delete(existing, key)
+			if n == size {
+				got, err := objectDigest(ctx, dst, key)
+				if err != nil {
+					return fmt.Errorf("check %s: %w", key, err)
+				}
+				if got == sum {
+					plan.reuse[key] = size
+					return nil
+				}
+			}
+		}
+		plan.remaining += size
+		return nil
+	})
+	if err == nil && len(existing) != 0 {
+		err = errors.New("unexpected objects in migration destination")
 	}
+	return plan, err
+}
+
+func walkTree(archive io.Reader, visit func(string, io.Reader, int64) error) error {
+	seen := map[string]bool{}
 	tr := tar.NewReader(archive)
 	for {
 		hdr, err := tr.Next()
@@ -84,32 +121,43 @@ func copyTree(ctx context.Context, archive io.Reader, dst destination, verified 
 			break
 		}
 		if err != nil {
-			return inv, err
+			return err
 		}
 		key := strings.TrimPrefix(hdr.Name, "./")
 		if hdr.Typeflag == tar.TypeDir {
 			continue
 		}
 		if hdr.Typeflag != tar.TypeReg || !fs.ValidPath(key) || !strings.HasPrefix(key, tree) || strings.ContainsAny(key, "\\?#%") {
-			return inv, fmt.Errorf("unexpected registry path %q", hdr.Name)
+			return fmt.Errorf("unexpected registry path %q", hdr.Name)
 		}
 		if strings.HasPrefix(key, tree+"repositories/") && strings.Contains(key, "/_uploads/") {
 			continue
 		}
-		if _, ok := inv.hashes[key]; ok {
-			return inv, fmt.Errorf("duplicate source object %q", key)
+		if seen[key] {
+			return fmt.Errorf("duplicate source object %q", key)
 		}
-		if err := inv.copyFile(ctx, dst, existing, key, tr, hdr.Size); err != nil {
-			return inv, fmt.Errorf("copy %s: %w", key, err)
-		}
-		if verified != nil {
-			if err := verified(len(inv.hashes), inv.bytes); err != nil {
-				return inv, err
-			}
+		seen[key] = true
+		if err := visit(key, tr, hdr.Size); err != nil {
+			return err
 		}
 	}
-	// The remote tar process must have exited successfully before verification.
-	if _, err := io.Copy(io.Discard, archive); err != nil {
+	// Wait for the remote tar command to exit, including any late errors.
+	_, err := io.Copy(io.Discard, archive)
+	return err
+}
+
+func copyTree(ctx context.Context, archive io.Reader, dst destination, reuse map[string]int64, verified func(int, int64) error) (inventory, error) {
+	inv := inventory{hashes: map[string]string{}}
+	err := walkTree(archive, func(key string, r io.Reader, size int64) error {
+		if err := inv.copyFile(ctx, dst, reuse, key, r, size); err != nil {
+			return fmt.Errorf("copy %s: %w", key, err)
+		}
+		if verified != nil {
+			return verified(len(inv.hashes), inv.bytes)
+		}
+		return nil
+	})
+	if err != nil {
 		return inv, err
 	}
 	keys, err := dst.list(ctx)
@@ -148,15 +196,10 @@ func (inv *inventory) copyFile(ctx context.Context, dst destination, existing ma
 		return err
 	}
 	sum := fmt.Sprintf("sha256:%x", h.Sum(nil))
-	if strings.HasPrefix(key, tree+"blobs/sha256/") && path.Base(key) == "data" && path.Base(path.Dir(key)) != strings.TrimPrefix(sum, "sha256:") {
-		return errors.New("source blob digest mismatch")
-	}
-	obj, err := dst.get(ctx, key)
-	if err != nil {
+	if err := checkBlob(key, sum); err != nil {
 		return err
 	}
-	defer obj.Close()
-	got, err := digest(obj)
+	got, err := objectDigest(ctx, dst, key)
 	if err != nil {
 		return err
 	}
@@ -192,4 +235,20 @@ func (inv *inventory) copyFile(ctx context.Context, dst destination, existing ma
 		inv.pulls = append(inv.pulls, p)
 	}
 	return nil
+}
+
+func checkBlob(key, sum string) error {
+	if strings.HasPrefix(key, tree+"blobs/sha256/") && path.Base(key) == "data" && path.Base(path.Dir(key)) != strings.TrimPrefix(sum, "sha256:") {
+		return errors.New("source blob digest mismatch")
+	}
+	return nil
+}
+
+func objectDigest(ctx context.Context, dst destination, key string) (string, error) {
+	obj, err := dst.get(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer obj.Close()
+	return digest(obj)
 }

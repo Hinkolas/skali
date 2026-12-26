@@ -37,6 +37,7 @@ import (
 	"github.com/Hinkolas/skali/internal/installer/host"
 	skalikube "github.com/Hinkolas/skali/internal/kubernetes"
 	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/registrymigration"
 	"github.com/Hinkolas/skali/internal/version"
 )
 
@@ -495,6 +496,10 @@ func (d *CoordinatorDaemon) actionFor(ctx context.Context, store *clusterstate.S
 				return clusterstate.AgentAction{}, err
 			}
 		}
+		if !slices.Contains(from.Nodes[nodeID].Capabilities, layout.CapabilityObjectStorage) &&
+			slices.Contains(target.Nodes[nodeID].Capabilities, layout.CapabilityObjectStorage) {
+			action.Capabilities = slices.Clone(target.Nodes[nodeID].Capabilities)
+		}
 		action.Version = target.Platform.Version
 		coordinator := state.Updates.Coordinators[nodeID]
 		action.RestartCoordinator = target.Nodes[nodeID].Role == layout.RoleServer &&
@@ -648,6 +653,14 @@ func recordFailure(s *clusterstate.State, id string, err error) error {
 	if errors.As(err, &failure) && (!s.ReleaseWork.Pending(id) || s.ReleaseWork.Attempt != failure.attempt) {
 		return context.Canceled
 	}
+	if errors.Is(err, errRegistryApproval) {
+		op := s.Operations[id]
+		if op.Phase != clusterstate.OperationPlatform || !s.RegistryApprovalRequired(op) {
+			return context.Canceled
+		}
+		op.AwaitingRegistryApproval = true
+		s.Operations[id] = op
+	}
 	return clusterstate.FailOperation(s, err.Error(), time.Now())
 }
 
@@ -753,6 +766,16 @@ func (d *CoordinatorDaemon) reconcile(ctx context.Context, store *clusterstate.S
 				})
 				if err != nil {
 					return err
+				}
+			}
+			// Old APIs have no way to approve the write pause. Upgrade only
+			// the API first, while the filesystem registry stays writable.
+			if version.Version == target.Platform.Version && state.RegistryApprovalRequired(operation) {
+				if err := verifyReleaseReports(state, target, installer.K3sVersion, time.Now()); err != nil {
+					return waitForRelease(ctx, store, state.Operations[id], err)
+				}
+				if err := registrymigration.StartApprovalAPI(ctx, store, d.Runner, id); err != nil {
+					return fmt.Errorf("start the migration approval API: %w. Use the new CLI on a controller with sudo skali cluster upgrade --recover --version %s --approve-registry-migration", err, target.Platform.Version)
 				}
 			}
 			if err := d.runMigrations(ctx, store, state, platformMigrations()); err != nil {

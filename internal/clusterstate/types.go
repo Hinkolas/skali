@@ -148,16 +148,17 @@ type Node struct {
 }
 
 type Operation struct {
-	ID                 string              `json:"id"`
-	FromRevision       string              `json:"fromRevision"`
-	TargetRevision     string              `json:"targetRevision"`
-	Phase              string              `json:"phase"`
-	RebalanceWorkloads bool                `json:"rebalanceWorkloads,omitempty"`
-	EtcdSnapshot       string              `json:"etcdSnapshot,omitempty"`
-	TopologyActivated  bool                `json:"topologyActivated,omitempty"`
-	NodeSteps          map[string]NodeStep `json:"nodeSteps,omitempty"`
-	FailedPhase        string              `json:"failedPhase,omitempty"`
-	Activity           string              `json:"activity,omitempty"`
+	AwaitingRegistryApproval bool                `json:"awaitingRegistryApproval,omitempty"`
+	ID                       string              `json:"id"`
+	FromRevision             string              `json:"fromRevision"`
+	TargetRevision           string              `json:"targetRevision"`
+	Phase                    string              `json:"phase"`
+	RebalanceWorkloads       bool                `json:"rebalanceWorkloads,omitempty"`
+	EtcdSnapshot             string              `json:"etcdSnapshot,omitempty"`
+	TopologyActivated        bool                `json:"topologyActivated,omitempty"`
+	NodeSteps                map[string]NodeStep `json:"nodeSteps,omitempty"`
+	FailedPhase              string              `json:"failedPhase,omitempty"`
+	Activity                 string              `json:"activity,omitempty"`
 	// UpgradePreflight records that the leader checked the target release
 	// against every node once (the k3s move it implies, its published
 	// assets) before the first upgrade action was handed out, so a

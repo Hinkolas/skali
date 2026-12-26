@@ -114,6 +114,12 @@ migrate a cached image and verify its original digest, retained PVC
 identity and rollback boundary. The test uses a temporary TLS certificate
 and a private mount namespace for test DNS.
 
+To test the CLI handoff separately, point `SKALI_TEST_CLI_014` and
+`SKALI_TEST_CLI_015` at absolute paths to native v0.1.4 and v0.1.5-rc.1
+CLI builds respectively. Run `go test -count=1 -run TestLegacyUpgradeBinaries ./cmd/skali`.
+This uses a temporary configuration, release cache and simulated API to
+check version dispatch, a single submission and operation-specific approval.
+
 The two-pod scenario uses the image pins from the bundle and substrate.
 It gives both pods the same upload secret and bucket-scoped credentials.
 The host addresses each pod through its own port-forward and rejects download

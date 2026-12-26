@@ -99,6 +99,29 @@ func TestReleaseUsesPublishedIdentityAndTargetController(t *testing.T) {
 		installer.K3sRegistriesPath: []byte(fmt.Sprintf("configs:\n  registry:\n    auth:\n      username: %s\n      password: pass\n", registrytoken.NodeUser)),
 	}}}
 	client.ClearActions()
+	// The first API rollout must not start S3 provisioning before consent.
+	_, err = store.Update(ctx, func(s *clusterstate.State) error { s.MigrationApproval = ""; return nil })
+	require.NoError(t, err)
+	objects, err := m.approvalBundle(ctx, op.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, objects.Skalid)
+	require.Equal(t, version.PublishedSkalidImage(version.Version), m.profile.SkalidImage)
+	require.NotEqual(t, layout.RegistryS3, m.profile.Production.RegistryBackend)
+	require.Equal(t, "source", m.profile.Production.RegistryNode)
+	require.NotContains(t, fmt.Sprint(objects.Skalid), "SKALI_REGISTRY_S3")
+	_, err = store.Update(ctx, func(s *clusterstate.State) error { s.Cluster = "other"; return nil })
+	require.NoError(t, err)
+	_, err = m.approvalBundle(ctx, op.ID)
+	require.ErrorContains(t, err, "does not match")
+	_, err = store.Update(ctx, func(s *clusterstate.State) error {
+		s.Cluster = record.Cluster
+		s.MigrationApproval = clusterstate.RegistryApprovalToken(version.Version, op.ID)
+		return nil
+	})
+	require.NoError(t, err)
+	_, err = m.approvalBundle(ctx, op.ID)
+	require.ErrorIs(t, err, context.Canceled)
+	client.ClearActions()
 	require.NoError(t, m.release(ctx))
 	require.Equal(t, version.PublishedSkalidImage(version.Version), m.profile.SkalidImage)
 	require.Equal(t, layout.RegistryS3, m.profile.Production.RegistryBackend)

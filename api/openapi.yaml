@@ -6068,6 +6068,9 @@ components:
               description: Present when the proposed action needs explicit migration approval.
               required: [title, detail, token]
               properties:
+                waiting:
+                  type: boolean
+                  description: The coordinator stopped specifically to collect approval for an older request.
                 title: { type: string }
                 detail: { type: string }
                 token:

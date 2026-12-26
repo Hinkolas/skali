@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,6 +70,63 @@ func checkRegistryRelease(from Revision, target string) error {
 	return nil
 }
 
+func hasObjectStorage(rev Revision) bool {
+	for _, node := range rev.Nodes {
+		if slices.Contains(node.Capabilities, layout.CapabilityObjectStorage) {
+			return true
+		}
+	}
+	return false
+}
+
+// A legacy API could freeze an update without any storage nodes. Only
+// adopt an explicitly staged, additive storage placement, never unrelated
+// edits to the immutable update target. Re-run the affected host steps so
+// the agent persists the labels before the coordinator activates them.
+func (s *State) repairRegistryPlacement(op Operation, now time.Time) error {
+	target := s.Revisions[op.TargetRevision]
+	if !s.RegistryApprovalRequired(op) || hasObjectStorage(target) {
+		return nil
+	}
+	candidate, err := s.Candidate()
+	if err != nil {
+		return err
+	}
+	invalid := errors.New("this older update requires object-storage. On a controller, stage only the addition of object-storage with skali cluster node capabilities <node> <all existing capabilities> object-storage, then approve and retry the software update")
+	if s.TargetRevision != target.ID || candidate.Platform != target.Platform || !hasObjectStorage(candidate) || len(candidate.Nodes) != len(target.Nodes) || s.ReleaseWork.Pending(op.ID) {
+		return invalid
+	}
+	if err := validateRevision(candidate.Nodes, candidate.Platform); err != nil {
+		return err
+	}
+	for id, n := range candidate.Nodes {
+		old, ok := target.Nodes[id]
+		if !ok || n.Name != old.Name || n.Role != old.Role || n.Desired != old.Desired || op.NodeSteps[id].Action != NodeActionUpgrade {
+			return invalid
+		}
+		for _, capability := range old.Capabilities {
+			if !slices.Contains(n.Capabilities, capability) {
+				return invalid
+			}
+		}
+		for _, capability := range n.Capabilities {
+			if capability != layout.CapabilityObjectStorage && !slices.Contains(old.Capabilities, capability) {
+				return invalid
+			}
+		}
+	}
+	for id, n := range candidate.Nodes {
+		if slices.Contains(n.Capabilities, layout.CapabilityObjectStorage) {
+			op.NodeSteps[id] = NodeStep{Action: NodeActionUpgrade, Phase: StepPending, UpdatedAt: now}
+		}
+	}
+	op.TopologyActivated = false
+	op.TargetRevision = candidate.ID
+	s.TargetRevision = candidate.ID
+	s.Operations[op.ID] = op
+	return nil
+}
+
 // RegistryClaim identifies one claimed release task, independently of the
 // coordinator host. An old leader must not commit after a new claim.
 type RegistryClaim struct {
@@ -114,7 +172,7 @@ func (s *State) BeginRegistryRelease(c RegistryClaim, owner, installationID, uid
 		target.Platform.RegistryBackend == layout.RegistryS3 {
 		return errors.New("release does not match the pinned registry")
 	}
-	if err := s.beginRegistryMigration(from, owner, uid, now); err != nil {
+	if err := s.beginRegistryMigration(target, owner, uid, now); err != nil {
 		return err
 	}
 	s.RegistryMigration.OperationID = c.OperationID
@@ -155,6 +213,11 @@ func (s *State) commitRegistryRelease(now time.Time) error {
 		r, ok := s.Revisions[id]
 		if !ok || r.Platform.RegistryNode != s.RegistryMigration.SourceNode || r.Platform.RegistryNode == "" || r.Platform.RegistryBackend == layout.RegistryS3 {
 			return errors.New("registry source changed during update")
+		}
+		// In a repaired legacy update storage placement has now been
+		// activated and verified. Keep the old release version until completion.
+		if id == s.ConvergedRevision && !hasObjectStorage(r) {
+			r.Nodes = s.Revisions[s.TargetRevision].Nodes
 		}
 		r.Platform.RegistryBackend, r.Platform.RegistryNode = layout.RegistryS3, ""
 		if err := validateRevision(r.Nodes, r.Platform); err != nil {

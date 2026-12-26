@@ -2,6 +2,7 @@ package hostdaemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/Hinkolas/skali/internal/registrymigration"
 	"github.com/Hinkolas/skali/internal/version"
 )
+
+var errRegistryApproval = errors.New("moving registry images to S3 pauses writes and needs approval")
 
 // Handlers are compiled into the target coordinator. Each must tolerate a
 // second invocation after a crash between its effects and the checkpoint.
@@ -131,7 +134,7 @@ func (d *CoordinatorDaemon) runMigrations(ctx context.Context, store *clustersta
 		return errLeaderStale
 	}
 	if state.RegistryApprovalRequired(op) {
-		return fmt.Errorf("moving registry images to S3 pauses writes and needs approval. Back up the registry and check available storage, then run sudo skali cluster upgrade --recover --version %s --approve-registry-migration on a controller with the new CLI", target.Platform.Version)
+		return fmt.Errorf("%w. Registry writes are still enabled. Back up the registry and check available storage, then approve in Software update or run skali cluster upgrade --version %s --approve-registry-migration --wait", errRegistryApproval, target.Platform.Version)
 	}
 	check := func(s *clusterstate.State) error {
 		active := s.Operations[id]

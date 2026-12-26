@@ -17,9 +17,10 @@ const minimumDispatchRelease = "v0.1.0-rc.3"
 // versionContext is the additive, secret-free contract between the launcher
 // and its release worker. Parent binds it to one child, not grandchildren.
 type versionContext struct {
-	Resolved bool   `json:"resolved,omitempty"`
-	Handoffs int    `json:"handoffs,omitempty"`
-	Home     string `json:"home,omitempty"`
+	ApproveOperation string `json:"approveOperation,omitempty"`
+	Resolved         bool   `json:"resolved,omitempty"`
+	Handoffs         int    `json:"handoffs,omitempty"`
+	Home             string `json:"home,omitempty"`
 	// HomeRelease is the launcher's own release. A worker runs at the
 	// target's release, which may be older; policies about what home may
 	// manage (a cluster upgrade target, for one) compare against this.

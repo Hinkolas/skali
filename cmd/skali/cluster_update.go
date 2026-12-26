@@ -48,6 +48,11 @@ func runManagedUpdate(ctx context.Context, out io.Writer, reader *bufio.Reader, 
 	if err != nil {
 		return err
 	}
+	if selected := invocationContext; selected != nil && selected.ApproveOperation != "" {
+		if err := checkApprovalResume(status, target, selected.ApproveOperation); err != nil {
+			return err
+		}
+	}
 	if status.Summary.State == "" {
 		return errors.New("this daemon does not support coordinated CLI updates; install the new platform once using the previous CLI, or use explicit --recover --version on a controller")
 	}
@@ -164,6 +169,9 @@ func waitAPIUpdate(ctx context.Context, out io.Writer, api *client.Client, id st
 			return errors.New("the operation is no longer the current update; inspect update details")
 		}
 		if status.Operation.Phase == "failed" {
+			if err := approvalReceipt(status); err != nil {
+				return err
+			}
 			return fmt.Errorf("update failed: %s; run skali cluster upgrade to retry", status.Operation.Error)
 		}
 		if status.Operation.Phase == "complete" {

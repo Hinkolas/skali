@@ -26,9 +26,13 @@ with v0.1.5, the update pauses writes, copies and verifies the images,
 then switches to S3. Automatic updates wait for approval. Approve
 interactively or pass `--yes --approve-registry-migration` for a planned
 unattended update. Retry an interrupted update through the update flow.
-If an older daemon submitted the operation without approval, use the new
-CLI on a controller with `--recover --version <target>` after checking
-that deployments and backups have stopped.
+From v0.1.4, use the new CLI with an exact `--version` and keep it open
+until the updated API receives approval. If disconnected, review the
+pending request in Software Update. Correct missing storage placement
+by staging only the addition of `object-storage` to existing capabilities
+with `cluster node capabilities`, then approve and retry the same update.
+Use `--recover --version <target>` on a controller if the API is unavailable
+after checking that deployments and backups have stopped.
 Outside an active update, a reconciled installation can also run
 `cluster migrate-registry --yes` on the installation server.
 Repeat to resume. Use `--abort --yes` only before commit. After commit,

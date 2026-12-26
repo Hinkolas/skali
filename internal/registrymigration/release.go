@@ -15,6 +15,59 @@ import (
 	"github.com/Hinkolas/skali/internal/version"
 )
 
+// StartApprovalAPI lets a legacy submission request approval from the
+// target daemon. Use the existing filesystem profile. Do not publish a
+// new record, enable bucket provisioning or apply any registry resources.
+func StartApprovalAPI(ctx context.Context, store *clusterstate.Store, r host.Runner, id string) error {
+	client, err := installer.KubeClient(ctx, r)
+	if err != nil {
+		return err
+	}
+	m := migration{Client: client, runner: r, store: store, applier: bundle.Applier{Client: client, WaitTimeout: 10 * time.Minute}}
+	objects, err := m.approvalBundle(ctx, id)
+	if err != nil {
+		return err
+	}
+	return m.controller(ctx, objects, true)
+}
+
+func (m *migration) approvalBundle(ctx context.Context, id string) (*bundle.Objects, error) {
+	record, err := installer.InClusterRecord(ctx, m.Client)
+	if err != nil {
+		return nil, err
+	}
+	if !record.Reconciled() || record.RegistryBackend == layout.RegistryS3 || record.RegistryMigrationID != "" || record.RegistryNode == "" {
+		return nil, errors.New("expected a pinned filesystem registry")
+	}
+	m.profile, _, err = installer.LiveProfile(ctx, m.Client, m.runner, record)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.checkReleaseImage(version.Version); err != nil {
+		return nil, err
+	}
+	m.profile.SkalidImage, m.profile.SkalidImageID = version.PublishedSkalidImage(version.Version), ""
+	objects, err := bundle.Render(m.profile)
+	if err != nil {
+		return nil, err
+	}
+	s, err := m.store.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	op := s.Operations[id]
+	target := s.Revisions[op.TargetRevision]
+	if s.CurrentOperation != id || op.Phase != clusterstate.OperationPlatform || s.TargetRevision != target.ID ||
+		s.ReconciliationPaused || s.Decommissioning || !s.RegistryApprovalRequired(op) ||
+		target.Platform.Version != version.Version {
+		return nil, context.Canceled
+	}
+	if s.Cluster != record.Cluster || target.Nodes[target.Platform.RegistryNode].Name != record.RegistryNode {
+		return nil, errors.New("registry source pin does not match the published installation")
+	}
+	return objects, nil
+}
+
 // RunRelease uses the published installation identity. Any elected server
 // can stream the pinned PVC through the Kubernetes API after a handoff.
 func RunRelease(ctx context.Context, store *clusterstate.Store, r host.Runner, claim clusterstate.RegistryClaim) error {
@@ -159,7 +212,7 @@ func (m *migration) release(ctx context.Context) error {
 		if err := m.report(ctx, "Starting the updated platform and preparing the registry bucket."); err != nil {
 			return err
 		}
-		if err := m.controller(ctx, m.target); err != nil {
+		if err := m.controller(ctx, m.target, true); err != nil {
 			return err
 		}
 		return m.applier.WaitRegistryStorage(ctx)

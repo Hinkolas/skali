@@ -166,3 +166,20 @@ func TestSameReleaseRepairsOnlyCoordinatorAndNeverDowngradesHostd(t *testing.T) 
 	require.Contains(t, report.Error, "downgrade")
 	require.Empty(t, fake.Commands)
 }
+
+func TestUpgradePersistsRecoveredStoragePlacement(t *testing.T) {
+	previous := version.Version
+	version.Version = "v0.1.5-rc.1"
+	t.Cleanup(func() { version.Version = previous })
+	agent, fake := upgradeAgent(t, layout.RoleAgent, installer.K3sVersion)
+	fake.FS[installer.K3sConfigPath] = []byte("node-label: [example.org/keep=yes]\n")
+	action := clusterstate.AgentAction{ID: "recovered", Type: clusterstate.NodeActionUpgrade, Version: version.Version, Capabilities: []string{layout.CapabilityApplication, layout.CapabilityObjectStorage}}
+	report, restarting := agent.execute(t.Context(), action)
+	require.False(t, restarting)
+	require.True(t, report.ActionOK, report.Error)
+	record, err := installer.LoadRecord(t.Context(), fake)
+	require.NoError(t, err)
+	require.ElementsMatch(t, action.Capabilities, record.Node.Capabilities)
+	require.Contains(t, string(fake.FS[installer.K3sConfigPath]), layout.CapabilityLabel(layout.CapabilityObjectStorage)+"=true")
+	require.Contains(t, string(fake.FS[installer.K3sConfigPath]), "example.org/keep=yes")
+}

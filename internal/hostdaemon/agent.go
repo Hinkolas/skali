@@ -297,6 +297,9 @@ func (a *Agent) execute(ctx context.Context, action clusterstate.AgentAction) (c
 		}
 		if err == nil {
 			report.K3sVersion = record.Versions.K3s
+			if len(action.Capabilities) > 0 {
+				err = installer.PersistNodeCapabilities(ctx, a.Runner, record, action.Capabilities)
+			}
 		}
 	case clusterstate.NodeActionInstall:
 		_, err = installer.Install(ctx, a.Runner, installer.InstallOptions{

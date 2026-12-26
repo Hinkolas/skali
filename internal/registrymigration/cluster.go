@@ -124,10 +124,19 @@ func (m *migration) destination(ctx context.Context) (bucket, error) {
 	return bucket{client, registrys3.MigrationRoot(m.journal.ID) + "/"}, err
 }
 
-func (m *migration) stream(ctx context.Context, dst bucket) (inventory, error) {
+func (m *migration) stream(ctx context.Context, consume func(io.Reader) error) error {
+	// A retry may open the source twice, once for planning and once
+	// for copying. A claim recreated under the same name is a new source.
+	uid, err := m.sourceClaim(ctx)
+	if err != nil {
+		return err
+	}
+	if uid == "" || uid != m.journal.ClaimUID {
+		return errors.New("source claim was replaced before reading the registry")
+	}
 	pod, err := m.sourcePod(ctx, true)
 	if err != nil {
-		return inventory{}, err
+		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -137,21 +146,55 @@ func (m *migration) stream(ctx context.Context, dst bucket) (inventory, error) {
 		err := m.ExecStream(ctx, ns, pod, "registry", []string{"tar", "-C", "/var/lib/registry", "-cf", "-", "."}, kube.ExecStreamOptions{Stdout: w, Stderr: io.Discard})
 		w.CloseWithError(err)
 	}()
-	// Count only objects read back and verified, including on a retry.
-	// Limit journal writes even when a repository contains many tiny links.
-	var last time.Time
-	return copyTree(ctx, r, dst, func(n int, size int64) error {
-		if m.claim == nil || time.Since(last) < 5*time.Second {
-			return ctx.Err()
-		}
-		last = time.Now()
-		return m.report(ctx, fmt.Sprintf("Copying registry images to S3. Verified %d objects (%.1f MiB). Writes remain paused.", n, float64(size)/(1<<20)))
-	})
+	return consume(r)
 }
 
-// Allow a full temporary copy on every storage disk. Actual replicas
-// can land on any eligible volume server, including the smallest one.
-func (m *migration) capacity(ctx context.Context, checkSpace bool) error {
+func (m *migration) copySource(ctx context.Context, dst bucket) (inventory, error) {
+	existing, err := dst.list(ctx)
+	if err != nil {
+		return inventory{}, err
+	}
+	var plan copyPlan
+	if len(existing) > 0 {
+		if err := m.report(ctx, "Rechecking copied registry objects and available space. Writes remain paused."); err != nil {
+			return inventory{}, err
+		}
+		err = m.stream(ctx, func(r io.Reader) error {
+			var e error
+			plan, e = planRetry(ctx, r, dst, existing)
+			return e
+		})
+		if err != nil {
+			return inventory{}, err
+		}
+		if err := m.checkDisks(ctx, (plan.remaining+1023)/1024); err != nil {
+			return inventory{}, err
+		}
+	} else if err := m.checkSourceSpace(ctx); err != nil {
+		return inventory{}, err
+	}
+	if err := m.report(ctx, "Copying registry images to S3. Writes remain paused."); err != nil {
+		return inventory{}, err
+	}
+	var inv inventory
+	err = m.stream(ctx, func(r io.Reader) error {
+		var e error
+		// Count only objects read back and verified, including on a retry.
+		// Limit journal writes even when a repository contains many tiny links.
+		var last time.Time
+		inv, e = copyTree(ctx, r, dst, plan.reuse, func(n int, size int64) error {
+			if m.claim == nil || time.Since(last) < 5*time.Second {
+				return ctx.Err()
+			}
+			last = time.Now()
+			return m.report(ctx, fmt.Sprintf("Copying registry images to S3. Verified %d objects (%.1f MiB). Writes remain paused.", n, float64(size)/(1<<20)))
+		})
+		return e
+	})
+	return inv, err
+}
+
+func (m *migration) checkStore(ctx context.Context) error {
 	sw := seaweed.NewClient(m.Client, platform.Namespace)
 	code := seaweed.ReplicationForNodes(m.storageNodes)
 	health, err := sw.VolumeHealth(ctx, code)
@@ -168,9 +211,10 @@ func (m *migration) capacity(ctx context.Context, checkSpace bool) error {
 	if len(slots.Servers) != m.storageNodes || m.storageNodes == 0 || !sw.FilerAlive(ctx) {
 		return errors.New("object storage servers or filer metadata unavailable")
 	}
-	if !checkSpace {
-		return nil
-	}
+	return nil
+}
+
+func (m *migration) checkSourceSpace(ctx context.Context) error {
 	size, err := m.ExecInPod(ctx, ns, selector+registry, "registry", []string{"du", "-sk", "/var/lib/registry"})
 	if err != nil {
 		return err
@@ -183,6 +227,19 @@ func (m *migration) capacity(ctx context.Context, checkSpace bool) error {
 	if err != nil {
 		return fmt.Errorf("source usage: %w", err)
 	}
+	return m.checkDisks(ctx, kib)
+}
+
+// Allow room for a temporary copy of all remaining bytes on every
+// storage disk. Replicas can land on any eligible volume server, including the smallest one.
+func checkDiskSpace(node string, free, kib int64) error {
+	if kib < 0 || free < 65536 || kib > (free-65536)/2 {
+		return fmt.Errorf("insufficient free space on %s: %d KiB available, need %d KiB for %d KiB remaining", node, free, 2*kib+65536, kib)
+	}
+	return nil
+}
+
+func (m *migration) checkDisks(ctx context.Context, kib int64) error {
 	pods, err := m.Clientset.CoreV1().Pods(platform.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app=" + seaweed.VolumeApp})
 	if err != nil {
 		return err
@@ -202,11 +259,14 @@ func (m *migration) capacity(ctx context.Context, checkSpace bool) error {
 			return fmt.Errorf("no disk capacity for %s", p.Name)
 		}
 		free, err := strconv.ParseInt(fields[3], 10, 64)
-		if err != nil || free < 2*kib+65536 {
-			return fmt.Errorf("insufficient free space on %s, need %d KiB", p.Spec.NodeName, 2*kib+65536)
+		if err != nil {
+			return fmt.Errorf("read capacity on %s: %w", p.Spec.NodeName, err)
+		}
+		if err := checkDiskSpace(p.Spec.NodeName, free, kib); err != nil {
+			return err
 		}
 	}
-	fmt.Fprintf(m.out, "Source %d KiB, storage servers %d, replication %s\n", kib, m.storageNodes, code)
+	fmt.Fprintf(m.out, "Remaining %d KiB, storage servers %d\n", kib, m.storageNodes)
 	return nil
 }
 

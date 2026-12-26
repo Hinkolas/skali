@@ -53,18 +53,18 @@ type StepState struct {
 type OperationState struct {
 	// Inputs for the aggregate progress projection. Keep the operation wire
 	// format consumable by existing clients.
-	approvalRequired           bool
-	failedPhase, activity, k3s string
-	migration                  string
-	ID                         string      `json:"id"`
-	Phase                      string      `json:"phase"`
-	TargetVersion              string      `json:"target_version,omitempty"`
-	FromVersion                string      `json:"from_version,omitempty"`
-	StartedAt                  time.Time   `json:"started_at"`
-	UpdatedAt                  time.Time   `json:"updated_at"`
-	CompletedAt                *time.Time  `json:"completed_at,omitempty"`
-	Error                      string      `json:"error,omitempty"`
-	Steps                      []StepState `json:"steps"`
+	approvalRequired, waitingForApproval bool
+	failedPhase, activity, k3s           string
+	migration                            string
+	ID                                   string      `json:"id"`
+	Phase                                string      `json:"phase"`
+	TargetVersion                        string      `json:"target_version,omitempty"`
+	FromVersion                          string      `json:"from_version,omitempty"`
+	StartedAt                            time.Time   `json:"started_at"`
+	UpdatedAt                            time.Time   `json:"updated_at"`
+	CompletedAt                          *time.Time  `json:"completed_at,omitempty"`
+	Error                                string      `json:"error,omitempty"`
+	Steps                                []StepState `json:"steps"`
 }
 
 // Settled reports whether the operation finished, either way.
@@ -217,6 +217,7 @@ func projectOperation(state *clusterstate.State, operation clusterstate.Operatio
 		Error: operation.LastError, Steps: []StepState{},
 	}
 	projected.approvalRequired = operation.Phase == clusterstate.OperationFailed && state.RegistryApprovalRequired(operation)
+	projected.waitingForApproval = operation.AwaitingRegistryApproval
 	projected.failedPhase = operation.FailedPhase
 	projected.activity = operation.Activity
 	projected.k3s = state.Updates.Operations[operation.ID].K3s

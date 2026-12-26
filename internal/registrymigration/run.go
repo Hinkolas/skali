@@ -203,7 +203,7 @@ func (m *migration) run(ctx context.Context, abort, retire bool) error {
 		if err := m.cleanup(ctx); err != nil {
 			return err
 		}
-		if err := m.controller(ctx, m.source); err != nil {
+		if err := m.controller(ctx, m.source, false); err != nil {
 			return err
 		}
 		return m.advance(ctx, clusterstate.RegistryAborted)
@@ -273,7 +273,7 @@ func (m *migration) transfer(ctx context.Context) error {
 	fmt.Fprintln(m.out, "Checking registry storage and replication")
 	// A release already started the target controller in its prepare step.
 	if m.claim == nil {
-		if err := m.controller(ctx, m.target); err != nil {
+		if err := m.controller(ctx, m.target, false); err != nil {
 			return err
 		}
 	}
@@ -285,6 +285,9 @@ func (m *migration) transfer(ctx context.Context) error {
 		return err
 	}
 	defer m.ForgetServiceAddress(platform.Namespace, platform.S3Service, platform.S3Port)
+	if err := m.checkStore(ctx); err != nil {
+		return err
+	}
 	if m.journal.Phase == clusterstate.RegistryPreparing {
 		keys, err := dst.list(ctx)
 		if err != nil {
@@ -293,7 +296,7 @@ func (m *migration) transfer(ctx context.Context) error {
 		if len(keys) != 0 {
 			return errors.New("migration destination is not empty")
 		}
-		if err := m.capacity(ctx, true); err != nil {
+		if err := m.checkSourceSpace(ctx); err != nil {
 			return err
 		}
 		if err := (inventory{}).verify(ctx, "https://"+m.profile.Production.RegistryDomain, nil, true); err != nil {
@@ -313,15 +316,15 @@ func (m *migration) transfer(ctx context.Context) error {
 	if err := m.readOnly(ctx, m.source, layout.RegistryFilesystem, false); err != nil {
 		return err
 	}
-	if err := m.capacity(ctx, true); err != nil {
+	if err := m.checkStore(ctx); err != nil {
 		return err
 	}
-	inv, err := m.stream(ctx, dst)
+	inv, err := m.copySource(ctx, dst)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(m.out, "Verified %d files (%d bytes) in %s\n", len(inv.hashes), inv.bytes, dst.prefix)
-	if err := m.capacity(ctx, false); err != nil {
+	if err := m.checkStore(ctx); err != nil {
 		return err
 	}
 	if err := m.report(ctx, "Checking images and layers through an isolated S3 registry. Writes remain paused."); err != nil {
@@ -360,7 +363,7 @@ func (m *migration) transfer(ctx context.Context) error {
 	if err := inv.verify(ctx, "https://"+m.profile.Production.RegistryDomain, token, true); err != nil {
 		return err
 	}
-	if err := m.capacity(ctx, false); err != nil {
+	if err := m.checkStore(ctx); err != nil {
 		return err
 	}
 	fmt.Fprintln(m.out, "Read-only checks finished after", time.Since(start).Round(time.Second))
@@ -414,9 +417,9 @@ func (m *migration) finish(ctx context.Context) error {
 	return m.advance(ctx, clusterstate.RegistryComplete)
 }
 
-func (m *migration) controller(ctx context.Context, objects *bundle.Objects) error {
+func (m *migration) controller(ctx context.Context, objects *bundle.Objects, updateRole bool) error {
 	for _, o := range objects.Skalid {
-		if m.claim != nil && o.GetKind() == "ClusterRole" && o.GetName() == "skalid" {
+		if updateRole && o.GetKind() == "ClusterRole" && o.GetName() == "skalid" {
 			if err := m.applier.ApplyObjects(ctx, []unstructured.Unstructured{o}); err != nil {
 				return err
 			}

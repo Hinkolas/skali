@@ -148,20 +148,35 @@ skali cluster upgrade --version v0.1.5 --yes --approve-registry-migration --wait
 `--yes` alone cannot approve a migration. Skali checks approval again when
 it records the operation. An ordinary retry keeps that operation's approval.
 
-**Upgrading from an older daemon.** Older versions may start host upgrades
-automatically before they can show the warning. Disable automatic updates
-on those versions to control the maintenance window. The new coordinator
-stops before starting an unapproved migration. If the running daemon lacks
-approval support, check that deployments and backups are idle and use
-[controller recovery](#explicit-controller-recovery) with the new CLI.
-Use the exact target shown in the failed update. For example,
+**Upgrading from v0.1.4.** Disable automatic updates on the old release
+to control the maintenance window. It can start host upgrades without
+showing the warning. Once all hosts report the new release, the coordinator
+starts the new API with the existing filesystem registry still writable.
+The update stops for approval. Refresh Studio or reconnect with the updated
+Apple app and review the same update. You can also approve it from the CLI.
+
+For unattended updates, install the new CLI first and use the exact
+`--version` and both approval flags shown above. Keep the terminal open
+until approval is recorded. The launcher waits for the new API even if you
+omit `--wait` because v0.1.4 cannot record consent. It submits the upgrade
+once and approves only the operation that requested the write pause.
+If disconnected, check Software Update and approve the pending request.
+Use [controller recovery](#explicit-controller-recovery) if the API cannot
+start. Check that deployments and backups are idle before using recovery.
+
+If an older release already started an update with no storage hosts,
+stage the addition of `object-storage` on a controller with the new CLI.
+Keep every existing capability on each selected node. For example, on
+a single server named `seed` with the other four capabilities, run
 
 ```sh
-sudo skali cluster upgrade --recover --version v0.1.5 --approve-registry-migration --wait
+sudo skali cluster node capabilities seed application database edge registry object-storage
 ```
 
-This resumes the same operation. A copy already started by an earlier
-coordinator can finish without a new approval.
+Then approve and retry the software update. It incorporates only additions
+of `object-storage` to the existing hosts and rejects unrelated edits.
+The coordinator reapplies the affected hosts' labels before creating the
+store. Do not start a separate topology apply during the update.
 
 The coordinator starts the target `skalid` image to provision the private
 bucket, pauses registry writes and verifies the copy and pull routes.
