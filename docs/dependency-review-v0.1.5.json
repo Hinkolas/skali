@@ -1,0 +1,2123 @@
+{
+  "date": "2026-12-28",
+  "baseCommit": "c5c64c666475a4b846875f7115f3971051fbb413",
+  "candidateCommit": "0b8f1a954dc0f4cc938e17a3cbdbe849bce221bb",
+  "failedSourceAudit": "https://github.com/Hinkolas/skali/actions/runs/52341584856",
+  "trivyVersion": "0.76.1",
+  "trivyDB": {
+    "Version": 2,
+    "NextUpdate": "2026-12-29T13:15:19.495463244Z",
+    "UpdatedAt": "2026-12-28T13:15:19.495463687Z",
+    "DownloadedAt": "2026-12-28T16:59:06.783602Z"
+  },
+  "inputs": {
+    "go.mod": "54ebabfa16898c91211d02db35e432b8ad9d7fcc94f5d5f9bfc1d869ba6f0536",
+    "go.sum": "07e8252f8b4c15a8a1c8f28f9605fd7a368c0497bd119ad9cdfe597b0388dc25",
+    "studio/package.json": "ce9dc723db79caaaa826eefdb92924bb1c0dbb15d24a36bd6ce82005818ce9aa",
+    "studio/package-lock.json": "b14f7e1454dea0b6a3f2fd59c69fef4cf6520a4d345c3c9391a23763f56c6d3b",
+    "website/package.json": "fda2eb3274dc0fa9ae745a09d63856fe59a752464ccc9b7b1f7e6e6d9b8f7fcc",
+    "website/package-lock.json": "92d886a8518f88304f8ecbee498e13a89b15103b95570748c344fee974ec15ae",
+    "build/skalid.release.Dockerfile": "fd124beef2de1f5011ce8a347f957416d522f26edf9655e4e5e3aaf48a0a8782",
+    "build/skalid.Dockerfile": "f7d3372d4a8f9afaf93eb9076127c2333b5e85037d819634bc6726dd527bcab2",
+    ".github/mirrored-images.txt": "0dccfc6265ddda20ed77c2e0aa013d5fba8b22943db26b729fda9aaef22c4e17",
+    "internal/bundle/bundle.go": "71e986912021a3ae0526a73fc88711733b079f501ae652a59253e07f7f5d6063",
+    "internal/installer/installer.go": "45ee3b878c0b0d57001c49dad3003e7b958abd8d44c88fdf1bf3d9afadc8acd1",
+    "internal/substrate/cnpg/catalog.go": "e45af09342e6eba13bff84b3a8e368b6386a6cf78e58fb4d5fd82ee2e201d057",
+    "examples/deployment-timing/Dockerfile": "dde7acfe529f8978950c3c870d6b5d3cb5702fe2f06a736ef796806ff06f1ea8",
+    "examples/deployment-timing/go.mod": "05a7acc24ff7ce5d2420f51a5b49052841741ca2fa0d3d84fd8fe083a7a96932",
+    "examples/deployment-timing/go.sum": "1468271369a09142fc603ae19acc10bc76030df707df3e9ee0daa8a93f457705",
+    "examples/dev-loop/Dockerfile": "560b7c869262b77f6febffbc9716fec1d1461e21cdf272ba88d673c103363d6e",
+    "examples/file-sharing/web/deploy/Dockerfile": "684fe1377268dd7337c7410d6d6fc77a7a31816e2ea91904445afa921506e9f8",
+    "examples/file-sharing/web/go.mod": "7aca42b80162cc215c6e7c9f7d6f4bbe27f225a8a3dee0ba631efe75f45d3f51",
+    "examples/file-sharing/web/go.sum": "1468271369a09142fc603ae19acc10bc76030df707df3e9ee0daa8a93f457705",
+    "examples/guestbook/Dockerfile": "031fc33fef43e386f3aa0c024f2ddd48e59759d7e1f5ceadc4f40f620e9643b9",
+    "examples/guestbook/go.mod": "1ace7e9000b39cc3390e31a79fbd384b059eaf3776b9368930bf5b9968206d3e",
+    "examples/guestbook/go.sum": "1468271369a09142fc603ae19acc10bc76030df707df3e9ee0daa8a93f457705",
+    "examples/hello-world/Dockerfile": "67c56da7e2188289de5998c039f47c8197bfdcc6820414868d2c9e0a2f77e165",
+    "examples/hello-world/go.mod": "c2efcc37943a71f69c3fa50a0670b504be100bf8a1945c7b0e1d6ffdda0dce03",
+    "internal/localdev/images.go": "9524c8c64898213ace8d3fae074fde16b41976a8f9f77e99946a869a455d019a",
+    "internal/substrate/seaweed/seaweed.go": "43950ad9945d453befe3341a055e629f0688ff9f8597262e780ffecb3a8f8c42",
+    "scripts/audit-images.go": "73b0aadc142f0c026cdc8f4338c14fe77d6e51588c437e2ef1ad1a7108410bb8",
+    "scripts/audit-images.mjs": "7a1ab325e49b1271707873fc1f78c73ab6b06a5877eefa22dc7068ae37ef1f18"
+  },
+  "inventory": [
+    {
+      "ref": "alpine:3.22",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/file-sharing/web/deploy/Dockerfile"
+    },
+    {
+      "ref": "alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile"
+    },
+    {
+      "ref": "chrislusf/seaweedfs:4.48",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "docker.io/library/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)"
+    },
+    {
+      "ref": "docker.io/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)"
+    },
+    {
+      "ref": "docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)"
+    },
+    {
+      "ref": "docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "ghcr.io/hinkolas/mirror/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.release.Dockerfile"
+    },
+    {
+      "ref": "golang:1.26-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/deployment-timing/Dockerfile"
+    },
+    {
+      "ref": "golang:1.26.12-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile"
+    },
+    {
+      "ref": "node:22-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile"
+    },
+    {
+      "ref": "python:3.12-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/dev-loop/Dockerfile"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-acmesolver:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "vendored cert-manager manifest (including ACME solver)"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-cainjector:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-controller:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-webhook:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/k3s:v1.36.5-k3s1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.K3sImage (managed hosts install the matching k3s binary)"
+    },
+    {
+      "ref": "rancher/klipper-helm:v0.13.3-build20260727",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/klipper-lb:v0.4.17",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/local-path-provisioner:v0.0.37",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/mirrored-coredns-coredns:1.14.7",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/mirrored-library-busybox:1.37.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/mirrored-library-traefik:3.7.13",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/mirrored-metrics-server:v0.9.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "rancher/mirrored-pause:3.10.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    },
+    {
+      "ref": "registry:3.1.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages"
+    }
+  ],
+  "govulncheck": {
+    "version": "v1.7.0",
+    "go": "go1.26.12",
+    "platforms": [
+      "darwin/arm64",
+      "linux/amd64"
+    ],
+    "modules": [
+      ".",
+      "examples/deployment-timing",
+      "examples/file-sharing/web",
+      "examples/guestbook",
+      "examples/hello-world"
+    ],
+    "findings": 0
+  },
+  "npmAudit": {
+    "studio": {
+      "total": 0
+    },
+    "website": {
+      "total": 0
+    }
+  },
+  "imageScans": [
+    {
+      "ref": "alpine:3.22",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/file-sharing/web/deploy/Dockerfile",
+      "platform": "linux/amd64",
+      "report": "0-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+      ],
+      "imageID": "sha256:812e99317af7009fea987b5ad913e63f8494c2d6e596b59b6ac8b8f91f7766e8",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.22.8"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "c1652506202ed6e63d9842fa9f9fe67a08832f5cfffbedc2aca4da69c63cf86d"
+    },
+    {
+      "ref": "alpine:3.22",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/file-sharing/web/deploy/Dockerfile",
+      "platform": "linux/arm64",
+      "report": "0-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+      ],
+      "imageID": "sha256:062964a69725bb96611dae2ac911a5a1ab3f8d32fe6f096f267d77f09e55a99c",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.22.8"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "6ca1502b009149ca42d992fa7ed4d458434af934da0b7bea557fa695b960cbb6"
+    },
+    {
+      "ref": "alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/amd64",
+      "report": "1-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:b92841763c5c2140a20eeb2a44e94ebb0e80fd51d9d6b5895ea72fa999525d68",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "9599ab9e1139cad6553980aea7e36b12b09d48fd0d654b672d04c369e4a07236"
+    },
+    {
+      "ref": "alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/arm64",
+      "report": "1-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:f7bbaec1bd0330a8dba26f03e05f421bb3c8b807bb41873df3c3b0c3d1083d8f",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "4ba49427d4e8faa81963988a6bf2643387012699de4290e3679fab555a0ff74e"
+    },
+    {
+      "ref": "chrislusf/seaweedfs:4.48",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "2-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "chrislusf/seaweedfs@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d"
+      ],
+      "imageID": "sha256:7b5ca1f11aa4c91593612d2d4a9e253ec9152a4bd13a19e551290a042a4c52f5",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.2"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 31,
+        "LOW": 58,
+        "MEDIUM": 41,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 20,
+      "criticalIDs": [
+        "CVE-2026-111497"
+      ],
+      "sha256": "0e36fa585b1e16b94c7fb9f2740bfaf30cf4e1ff92f68e7d21d80eb6d43798d7"
+    },
+    {
+      "ref": "chrislusf/seaweedfs:4.48",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "2-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "chrislusf/seaweedfs@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d"
+      ],
+      "imageID": "sha256:8f17c8c82e037886f6aaceb3f6282a5c2a1b52bbef5339d323b0067a75bbbc79",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.2"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 31,
+        "LOW": 58,
+        "MEDIUM": 41,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 20,
+      "criticalIDs": [
+        "CVE-2026-111497"
+      ],
+      "sha256": "9e3f90761bbf4a945d3e6b9d115b8768c8cd8138d124e7502ac382ab528b8404"
+    },
+    {
+      "ref": "docker.io/library/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/amd64",
+      "report": "3-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:b92841763c5c2140a20eeb2a44e94ebb0e80fd51d9d6b5895ea72fa999525d68",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "2d1d89b31db475bac446d331407bc05d36b116c09706a5b0a4b103a509aebfe7"
+    },
+    {
+      "ref": "docker.io/library/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/arm64",
+      "report": "3-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:f7bbaec1bd0330a8dba26f03e05f421bb3c8b807bb41873df3c3b0c3d1083d8f",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "a1e3ce2cad393d2b825f3c7d8ea157238c00ccc717d51180814af8fb543bceba"
+    },
+    {
+      "ref": "docker.io/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/amd64",
+      "report": "4-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "postgres@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+      ],
+      "imageID": "sha256:327daa8fae7178d61f93142f146b098467b345e10997b9eb79f63bd58e5c8f3c",
+      "os": {
+        "Family": "debian",
+        "Name": "13.7"
+      },
+      "counts": {
+        "CRITICAL": 2,
+        "HIGH": 253,
+        "LOW": 180,
+        "MEDIUM": 332,
+        "UNKNOWN": 38
+      },
+      "highOrCriticalIDs": 112,
+      "criticalIDs": [
+        "CVE-2025-68121",
+        "CVE-2026-6653"
+      ],
+      "sha256": "21086422bb301ae5b61702fef10754590dd7866f89b1b4a793ee0c345bb8e065"
+    },
+    {
+      "ref": "docker.io/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/arm64",
+      "report": "4-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "postgres@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+      ],
+      "imageID": "sha256:a470461db3d4079fb4cb545328a6ef7c7d1ffc33e6981f5d3e2cfda1634d297e",
+      "os": {
+        "Family": "debian",
+        "Name": "13.7"
+      },
+      "counts": {
+        "CRITICAL": 2,
+        "HIGH": 253,
+        "LOW": 180,
+        "MEDIUM": 332,
+        "UNKNOWN": 38
+      },
+      "highOrCriticalIDs": 112,
+      "criticalIDs": [
+        "CVE-2025-68121",
+        "CVE-2026-6653"
+      ],
+      "sha256": "759ab52295638a40a314643c353918827c1440b2c6decf705496b568b67fd24e"
+    },
+    {
+      "ref": "docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/amd64",
+      "report": "5-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "moby/buildkit@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c"
+      ],
+      "imageID": "sha256:2a2c53740b68d6a814cfed5af9f6d9a8eaec67a8546058c226a8251ad4680450",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.23.6"
+      },
+      "counts": {
+        "CRITICAL": 15,
+        "HIGH": 179,
+        "LOW": 60,
+        "MEDIUM": 190,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 52,
+      "criticalIDs": [
+        "CVE-2026-111497",
+        "CVE-2026-123158",
+        "CVE-2026-60002"
+      ],
+      "sha256": "13142eb201008e6317d8d09f1dcf45b4623a8e6f17775ad03f0b94549dfa0601"
+    },
+    {
+      "ref": "docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/arm64",
+      "report": "5-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "moby/buildkit@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c"
+      ],
+      "imageID": "sha256:f5f3a2ee06406dbd79d82390363268cf0b98797be1e4e56217e5403329db26d2",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.23.6"
+      },
+      "counts": {
+        "CRITICAL": 15,
+        "HIGH": 175,
+        "LOW": 56,
+        "MEDIUM": 186,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 51,
+      "criticalIDs": [
+        "CVE-2026-111497",
+        "CVE-2026-123158",
+        "CVE-2026-60002"
+      ],
+      "sha256": "4346176f1dba1967beb7bf8d7286e0a9756a935c50daaa0439b9de832b278831"
+    },
+    {
+      "ref": "docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/amd64",
+      "report": "6-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0"
+      ],
+      "imageID": "sha256:15935d0512bf0a8e5afa1df990d971cf97a619ede08fa60f2d5966a62de6d6b7",
+      "counts": {
+        "HIGH": 17,
+        "LOW": 3,
+        "MEDIUM": 14
+      },
+      "os": null,
+      "highOrCriticalIDs": 17,
+      "criticalIDs": [],
+      "sha256": "c8964312122c83e32af4520a94f7e66d3baa85d893fdf9d67fb5e1a9f1f897ac"
+    },
+    {
+      "ref": "docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0",
+      "scopes": [
+        "build"
+      ],
+      "source": ".github/mirrored-images.txt (same digests as GHCR copies)",
+      "platform": "linux/arm64",
+      "report": "6-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0"
+      ],
+      "imageID": "sha256:1e791088fb9dfb63ed7ce0b248acf8b90885a54b70d40d3b8fcb0f96dab31303",
+      "counts": {
+        "HIGH": 17,
+        "LOW": 3,
+        "MEDIUM": 14
+      },
+      "os": null,
+      "highOrCriticalIDs": 17,
+      "criticalIDs": [],
+      "sha256": "104121f44effc62bb0eaf6d261e2340094ace4cd6f959653cfa468ff8c19cf6b"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "7-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07"
+      ],
+      "imageID": "sha256:e876074c3d035dda6ea891db954e46df9c8307b36463b5e9a8e2e6e8a9c17488",
+      "os": {
+        "Family": "debian",
+        "Name": "13.7"
+      },
+      "counts": {
+        "HIGH": 24,
+        "LOW": 2,
+        "MEDIUM": 34,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 10,
+      "criticalIDs": [],
+      "sha256": "707e152f32ac02fe490ccb862b0017c5345f4f879a4c6c04a1301210da720270"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "7-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07"
+      ],
+      "imageID": "sha256:eaca429ffff79a7e7be1cf77d51250c5b9701d8ee0173b98c0f6e02f5a6db428",
+      "os": {
+        "Family": "debian",
+        "Name": "13.7"
+      },
+      "counts": {
+        "HIGH": 24,
+        "LOW": 2,
+        "MEDIUM": 34,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 10,
+      "criticalIDs": [],
+      "sha256": "29f39ce152e19eb477ee32c4612165ef911dadac1972ee57b4d205805ab76566"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "8-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/postgresql@sha256:9e0eba9a84f73119694d0d43c8a379c045aa4052f01f5a6886dc6513725818f5"
+      ],
+      "imageID": "sha256:01ffe4470aeae8436814085ab00694e6ef892342d54eaab4f0cba70920cf04a4",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 112,
+        "LOW": 185,
+        "MEDIUM": 252,
+        "UNKNOWN": 30
+      },
+      "highOrCriticalIDs": 38,
+      "criticalIDs": [
+        "CVE-2026-6653"
+      ],
+      "sha256": "798bf914861fc9ac4b6ea4a898e69f8f4162300a25a9de5ed8cbdcffae715266"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "8-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/postgresql@sha256:9e0eba9a84f73119694d0d43c8a379c045aa4052f01f5a6886dc6513725818f5"
+      ],
+      "imageID": "sha256:2fa4562a545c24f12cbd429fdcfc4fb17687266da5558115a09dc7f26a83df21",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 112,
+        "LOW": 185,
+        "MEDIUM": 252,
+        "UNKNOWN": 30
+      },
+      "highOrCriticalIDs": 38,
+      "criticalIDs": [
+        "CVE-2026-6653"
+      ],
+      "sha256": "5cbe9270ebc741f7c981851f6290711671f5b846e113852c79e493ec5382680f"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "9-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/postgresql@sha256:0da7b865df2a9fdc1f62db9c919c9ba3598aa817e76f45d4eff7b5f457e6bb61"
+      ],
+      "imageID": "sha256:e8e1e11eb77736054e2977fba468dc0324d81387fbe4e80e68121fb00bcf1276",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 112,
+        "LOW": 185,
+        "MEDIUM": 252,
+        "UNKNOWN": 30
+      },
+      "highOrCriticalIDs": 38,
+      "criticalIDs": [
+        "CVE-2026-6653"
+      ],
+      "sha256": "e2c7f1a120f4fdf9353c8ac9009a6f7c0bd921e2bd0da13ca18dad10bbda10c8"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "9-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/postgresql@sha256:0da7b865df2a9fdc1f62db9c919c9ba3598aa817e76f45d4eff7b5f457e6bb61"
+      ],
+      "imageID": "sha256:374421c529b2625b33b257170df00a8fc42184a50854308336c23fdde3d2ca4e",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 112,
+        "LOW": 185,
+        "MEDIUM": 252,
+        "UNKNOWN": 30
+      },
+      "highOrCriticalIDs": 38,
+      "criticalIDs": [
+        "CVE-2026-6653"
+      ],
+      "sha256": "12ebf0b9df829647f5a15d7f1d8d7932aef9dee5d0a39c53dbbdd3da6f4d6f86"
+    },
+    {
+      "ref": "ghcr.io/hinkolas/mirror/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.release.Dockerfile",
+      "platform": "linux/amd64",
+      "report": "10-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/hinkolas/mirror/alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:b92841763c5c2140a20eeb2a44e94ebb0e80fd51d9d6b5895ea72fa999525d68",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "10d89eaf0065610b21a5c330059a5a5a61af37ec9affa3df42f06775c4455af6"
+    },
+    {
+      "ref": "ghcr.io/hinkolas/mirror/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.release.Dockerfile",
+      "platform": "linux/arm64",
+      "report": "10-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "ghcr.io/hinkolas/mirror/alpine@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6"
+      ],
+      "imageID": "sha256:f7bbaec1bd0330a8dba26f03e05f421bb3c8b807bb41873df3c3b0c3d1083d8f",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {
+        "HIGH": 13,
+        "LOW": 13,
+        "MEDIUM": 17
+      },
+      "highOrCriticalIDs": 5,
+      "criticalIDs": [],
+      "sha256": "b77e43f8cc9172ddc376d9697fcaa8048270ed32c15430d1c29ca44d1f75c63e"
+    },
+    {
+      "ref": "golang:1.26-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/deployment-timing/Dockerfile",
+      "platform": "linux/amd64",
+      "report": "11-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "golang@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe"
+      ],
+      "imageID": "sha256:f20ed8c9bcf7f6b833b53a410c3aae3af8e806e676d3171afd3b7d68d367e21b",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "587bc1da0209ffda8a5e6ecc31e5b6893e164eae0907e2f38d78302deaf8d472"
+    },
+    {
+      "ref": "golang:1.26-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/deployment-timing/Dockerfile",
+      "platform": "linux/arm64",
+      "report": "11-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "golang@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe"
+      ],
+      "imageID": "sha256:e1d3c18d1e64a1beafff62a34f61cb7e3ebd5703f31bcbf1a9dd2d81949451e6",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "2be6e26a888319e047c79055c47dd560209660136a096af81a6a5703f54f409b"
+    },
+    {
+      "ref": "golang:1.26.12-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/amd64",
+      "report": "12-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "golang@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe"
+      ],
+      "imageID": "sha256:f20ed8c9bcf7f6b833b53a410c3aae3af8e806e676d3171afd3b7d68d367e21b",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "19787441488d3e18b6e027fc81a029cef86c0cd306cff173fdc92e1ade18ec42"
+    },
+    {
+      "ref": "golang:1.26.12-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/arm64",
+      "report": "12-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "golang@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe"
+      ],
+      "imageID": "sha256:e1d3c18d1e64a1beafff62a34f61cb7e3ebd5703f31bcbf1a9dd2d81949451e6",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "517c767471183a69c7b004fc279961488dc83f057e08047e5752351be4e57804"
+    },
+    {
+      "ref": "node:22-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/amd64",
+      "report": "13-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400"
+      ],
+      "imageID": "sha256:c96c11305a41cdebda62f4480db5a0603f737cb7eca27bd4646fd4d6496784b8",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 39,
+        "LOW": 4,
+        "MEDIUM": 22
+      },
+      "highOrCriticalIDs": 37,
+      "criticalIDs": [
+        "CVE-2026-137199"
+      ],
+      "sha256": "afeea3e93b73496a22e6cf6a29a8013f186d376bb1fa5ac4a60a77e3d0f10741"
+    },
+    {
+      "ref": "node:22-alpine",
+      "scopes": [
+        "build"
+      ],
+      "source": "build/skalid.Dockerfile",
+      "platform": "linux/arm64",
+      "report": "13-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400"
+      ],
+      "imageID": "sha256:82defebbd51850281a381aa11722f2afb10d101950974d6db6ec91fa67e010b8",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 39,
+        "LOW": 4,
+        "MEDIUM": 22
+      },
+      "highOrCriticalIDs": 37,
+      "criticalIDs": [
+        "CVE-2026-137199"
+      ],
+      "sha256": "06160bce25f8a98a80fe311431a984c00617ee48959b7c14550bb389936be187"
+    },
+    {
+      "ref": "python:3.12-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/dev-loop/Dockerfile",
+      "platform": "linux/amd64",
+      "report": "14-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "python@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc"
+      ],
+      "imageID": "sha256:89566be1960185b4cdb3d5c2173d134ad681de75909305f41d554cfeca76aa13",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 4,
+        "LOW": 4,
+        "MEDIUM": 11,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 2,
+      "criticalIDs": [],
+      "sha256": "ab0842d0910dfa979c0054c872ef0264ec6ab77f701637badeb319b60a58baaf"
+    },
+    {
+      "ref": "python:3.12-alpine",
+      "scopes": [
+        "examples"
+      ],
+      "source": "examples/dev-loop/Dockerfile",
+      "platform": "linux/arm64",
+      "report": "14-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "python@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc"
+      ],
+      "imageID": "sha256:4a40660ba99cf34ecfa103ce132f70c5b240c60c1254a94276b3ec3cb58d4c91",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 4,
+        "LOW": 4,
+        "MEDIUM": 11,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 2,
+      "criticalIDs": [],
+      "sha256": "9ac874e4d7859122c2088da3b8c1c62ae60a6474aa12a507d486d21ea7bbee11"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-acmesolver:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "vendored cert-manager manifest (including ACME solver)",
+      "platform": "linux/amd64",
+      "report": "15-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-acmesolver@sha256:699b40d622211ab7accad8a21b04c5fbaa1841ef7a12621e8de492dbe27b2503"
+      ],
+      "imageID": "sha256:7e704703df191a385530295df2806ce5beba8fecc5ff5b57d5c7d77ed0fa4cfe",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "HIGH": 11,
+        "LOW": 1,
+        "MEDIUM": 18,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 9,
+      "criticalIDs": [],
+      "sha256": "97307ad53b3ea8794c38e744d2eb9139378c336fc9707fc875759d1d32b0627c"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-acmesolver:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "vendored cert-manager manifest (including ACME solver)",
+      "platform": "linux/arm64",
+      "report": "15-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-acmesolver@sha256:699b40d622211ab7accad8a21b04c5fbaa1841ef7a12621e8de492dbe27b2503"
+      ],
+      "imageID": "sha256:d4b62b607995c9c5a7b431a3bdcf2d65da8b76cb60a76008fac8281b84f7ee34",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "HIGH": 11,
+        "LOW": 1,
+        "MEDIUM": 18,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 9,
+      "criticalIDs": [],
+      "sha256": "19c33f67bdee98d40703b4d41d04a116d7173e31ea5a6dfd8de908aff1335978"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-cainjector:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "16-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-cainjector@sha256:c85268c64f2e0e76684bf5fe8906caff34b82523561c6affe0fae3546bd87562"
+      ],
+      "imageID": "sha256:6a68bd9dea6981ea193d0aea778a2361187444f2312a4527fb5795a87358529a",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "HIGH": 12,
+        "LOW": 1,
+        "MEDIUM": 18,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 10,
+      "criticalIDs": [],
+      "sha256": "02bd9f3cf686813730ee571de13e76a5a76e7a97bfb18b4d351edc7176d75501"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-cainjector:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "16-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-cainjector@sha256:c85268c64f2e0e76684bf5fe8906caff34b82523561c6affe0fae3546bd87562"
+      ],
+      "imageID": "sha256:4df8d167aa8674411b3e40ece910d44f5c8c0f52b89917f85ce6b78a1cad4111",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "HIGH": 12,
+        "LOW": 1,
+        "MEDIUM": 18,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 10,
+      "criticalIDs": [],
+      "sha256": "66b574e9d9afd3028c0fcb021ab3da1f34df970455268796e1a58d0dac35d969"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-controller:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "17-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-controller@sha256:70f532fd9cfde0b09d55687200942399d89838bc2d5d5b45152eb799a15912b8"
+      ],
+      "imageID": "sha256:c16f1ae03cff7f778d67154d083849608122285c59dcba1efd37ceb70f811df8",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 13,
+        "LOW": 4,
+        "MEDIUM": 21,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 12,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "f3a71a2f051f58dc2fde4ca4d03d5acac8c9eb0bc2c6d531d3d03244ade9d291"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-controller:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "17-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-controller@sha256:70f532fd9cfde0b09d55687200942399d89838bc2d5d5b45152eb799a15912b8"
+      ],
+      "imageID": "sha256:00d957cc3a64e1eb814afcb35b9c63e5995182ee74dbfa89690835d75cf29acc",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 13,
+        "LOW": 4,
+        "MEDIUM": 21,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 12,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "3393b68f7983b01871c67f2dd5899bdc732ebe08e26a56f3b46139a407d4efb0"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-webhook:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "18-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-webhook@sha256:a60e2dac46dbb8a7f3df95c54ce941012f54c2fe022f0ee55aaa1ab40ed957ae"
+      ],
+      "imageID": "sha256:3d69cb630da65b197538a4d830c98c6e335a77b8104bb27c137ddd1b0bd69c34",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 12,
+        "LOW": 4,
+        "MEDIUM": 19,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 11,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "7e9263752283993c6deb9aac66caa0f8ce5563952933c58c588a60eb8210512d"
+    },
+    {
+      "ref": "quay.io/jetstack/cert-manager-webhook:v1.21.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "18-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-webhook@sha256:a60e2dac46dbb8a7f3df95c54ce941012f54c2fe022f0ee55aaa1ab40ed957ae"
+      ],
+      "imageID": "sha256:313b49cd364c479e36ce45a5ffce12d6fd512adb44204f56d168b029d9b70f60",
+      "os": {
+        "Family": "debian",
+        "Name": "13.6"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 12,
+        "LOW": 4,
+        "MEDIUM": 19,
+        "UNKNOWN": 2
+      },
+      "highOrCriticalIDs": 11,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "2608e3bf549b1994e2af5cdfc5b605acc2d1c9652999469f3c4c2dc32a58fc0a"
+    },
+    {
+      "ref": "rancher/k3s:v1.36.5-k3s1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.K3sImage (managed hosts install the matching k3s binary)",
+      "platform": "linux/amd64",
+      "report": "19-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/k3s@sha256:057cfd5a9d51b89f1f0ee139c28d5d5fdd5aa7ddeac2742a0ba90c6dbc0329bb"
+      ],
+      "imageID": "sha256:c50304f3d460e5cd12de35d7cea072c5e2f1da8cec4367e3017b144f5d5dbcae",
+      "counts": {
+        "CRITICAL": 3,
+        "HIGH": 79,
+        "LOW": 12,
+        "MEDIUM": 98,
+        "UNKNOWN": 1
+      },
+      "os": null,
+      "highOrCriticalIDs": 46,
+      "criticalIDs": [
+        "CVE-2026-135388",
+        "CVE-2026-135389",
+        "CVE-2026-37236"
+      ],
+      "sha256": "a9922a226b51c81f0f9c9f1a71c6bb56f292530acc0c364201e2f88c483287c3"
+    },
+    {
+      "ref": "rancher/k3s:v1.36.5-k3s1",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.K3sImage (managed hosts install the matching k3s binary)",
+      "platform": "linux/arm64",
+      "report": "19-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/k3s@sha256:057cfd5a9d51b89f1f0ee139c28d5d5fdd5aa7ddeac2742a0ba90c6dbc0329bb"
+      ],
+      "imageID": "sha256:fdca60133c41721cc54efafaa58dd32a0517a3f9a340685ead17f44553939edc",
+      "counts": {
+        "CRITICAL": 3,
+        "HIGH": 79,
+        "LOW": 12,
+        "MEDIUM": 98,
+        "UNKNOWN": 1
+      },
+      "os": null,
+      "highOrCriticalIDs": 46,
+      "criticalIDs": [
+        "CVE-2026-135388",
+        "CVE-2026-135389",
+        "CVE-2026-37236"
+      ],
+      "sha256": "c99bfcb9fa329a604f70c42d876809d2dd2a689dae9803a447f344ef24ca46fa"
+    },
+    {
+      "ref": "rancher/klipper-helm:v0.13.3-build20260727",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "20-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/klipper-helm@sha256:5425a2b4613d2458dbdff99218e8d487ebb59c20e7a941f061c0777070f0aac1"
+      ],
+      "imageID": "sha256:8e0d8d2218ec831bae4293da6ebb77a000dfea7a35fc18175fe9d24bf2a4cb31",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.1"
+      },
+      "counts": {
+        "HIGH": 120,
+        "LOW": 8,
+        "MEDIUM": 98,
+        "UNKNOWN": 3
+      },
+      "highOrCriticalIDs": 40,
+      "criticalIDs": [],
+      "sha256": "d8a1fe40bb3cc6ae1e777a29f436189e839c6bf4a5d39189f0af3389c5bfcc2b"
+    },
+    {
+      "ref": "rancher/klipper-helm:v0.13.3-build20260727",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "20-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/klipper-helm@sha256:5425a2b4613d2458dbdff99218e8d487ebb59c20e7a941f061c0777070f0aac1"
+      ],
+      "imageID": "sha256:913df6f04eb6d37b91f873894b0d7275f7603705b107fa9d08a1b58eb6e815cb",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.1"
+      },
+      "counts": {
+        "HIGH": 120,
+        "LOW": 8,
+        "MEDIUM": 98,
+        "UNKNOWN": 3
+      },
+      "highOrCriticalIDs": 40,
+      "criticalIDs": [],
+      "sha256": "6ab64ada306c5181fa1ce9657e51c30a98f61a8c489d68935635fbd8f4d78d0f"
+    },
+    {
+      "ref": "rancher/klipper-lb:v0.4.17",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "21-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/klipper-lb@sha256:910944bb0bd94f060a82a56ca1ea1c577d3e49b3473a093a47a985f32e92d94a"
+      ],
+      "imageID": "sha256:eaa1212a2b4569c811bfa0ad5708428703ad3120a6dbae3b4353ec3cb36f36d2",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.23.4"
+      },
+      "counts": {
+        "HIGH": 8,
+        "LOW": 2,
+        "MEDIUM": 4
+      },
+      "highOrCriticalIDs": 4,
+      "criticalIDs": [],
+      "sha256": "d1cba2d334049c7097c604719c7099b8da56b18fa02f6644005626ba5b5ef078"
+    },
+    {
+      "ref": "rancher/klipper-lb:v0.4.17",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "21-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/klipper-lb@sha256:910944bb0bd94f060a82a56ca1ea1c577d3e49b3473a093a47a985f32e92d94a"
+      ],
+      "imageID": "sha256:1084dac5ea9871ffa6d01fe67150e175df9c28579073cd40d2186c08b37aba50",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.23.4"
+      },
+      "counts": {
+        "HIGH": 8,
+        "LOW": 2,
+        "MEDIUM": 4
+      },
+      "highOrCriticalIDs": 4,
+      "criticalIDs": [],
+      "sha256": "cdfc2f3a576a1af94c7190ffad20381612bf5cbeae8f9bfd6fff8d9c26e167ef"
+    },
+    {
+      "ref": "rancher/local-path-provisioner:v0.0.37",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "22-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/local-path-provisioner@sha256:e757967a5ec338f6a9b371c5a9688bedaa8c3578ea3dd4db329ea0084be0a86f"
+      ],
+      "imageID": "sha256:683316f41426e4fc774e1cd7388e3bcbd5d4d63837753a789d929d64365c399a",
+      "counts": {
+        "HIGH": 23,
+        "LOW": 1,
+        "MEDIUM": 17
+      },
+      "os": null,
+      "highOrCriticalIDs": 20,
+      "criticalIDs": [],
+      "sha256": "dd063890f5057defb3ef93ff741c8eddf649eb44b27cfc354d82b2f27e597e2d"
+    },
+    {
+      "ref": "rancher/local-path-provisioner:v0.0.37",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "22-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/local-path-provisioner@sha256:e757967a5ec338f6a9b371c5a9688bedaa8c3578ea3dd4db329ea0084be0a86f"
+      ],
+      "imageID": "sha256:004fd242b0093da1fa224b46ebd210bc3932b9ef79bff6f26f8489e61209ae26",
+      "counts": {
+        "HIGH": 23,
+        "LOW": 1,
+        "MEDIUM": 17
+      },
+      "os": null,
+      "highOrCriticalIDs": 20,
+      "criticalIDs": [],
+      "sha256": "80b4dd93570bb8554d647d8bcf228aceb3eb66e2b28043d55af13b58a08a2936"
+    },
+    {
+      "ref": "rancher/mirrored-coredns-coredns:1.14.7",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "23-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
+      ],
+      "imageID": "sha256:97efff2babf85310d6f87bd969ac64d7006bbbadb147c90579d68d57634750f4",
+      "os": {
+        "Family": "debian",
+        "Name": "12.15"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 29,
+        "LOW": 1,
+        "MEDIUM": 27,
+        "UNKNOWN": 4
+      },
+      "highOrCriticalIDs": 28,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "b9322540eee8a139edd74045c9f09aba156121b99fb1173906f8ba88b4978e33"
+    },
+    {
+      "ref": "rancher/mirrored-coredns-coredns:1.14.7",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "23-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286"
+      ],
+      "imageID": "sha256:5d3b3e589fcf57f626c7967bff5171924cf9c55068911247a1f7bd2458e726c3",
+      "os": {
+        "Family": "debian",
+        "Name": "12.15"
+      },
+      "counts": {
+        "CRITICAL": 1,
+        "HIGH": 29,
+        "LOW": 1,
+        "MEDIUM": 27,
+        "UNKNOWN": 4
+      },
+      "highOrCriticalIDs": 28,
+      "criticalIDs": [
+        "CVE-2026-37236"
+      ],
+      "sha256": "d71fc546db6053053c1a373ad0f8573649ba0a3e11f493074694939a57871279"
+    },
+    {
+      "ref": "rancher/mirrored-library-busybox:1.37.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "24-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/mirrored-library-busybox@sha256:101b4afd76732482eff9b95cae5f94bcf295e521fbec4e01b69c5421f3f3f3e5"
+      ],
+      "imageID": "sha256:ff7a7936e9306ce4a789cf5523922da5e585dc1216e400efb3b6872a5137ee6b",
+      "counts": {},
+      "os": null,
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "e5ddbdaa706c4cffecc9d6069ec05413b003416f232891cc84bc51a414306249"
+    },
+    {
+      "ref": "rancher/mirrored-library-busybox:1.37.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "24-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/mirrored-library-busybox@sha256:101b4afd76732482eff9b95cae5f94bcf295e521fbec4e01b69c5421f3f3f3e5"
+      ],
+      "imageID": "sha256:82c58a5c5b738fd9ffc8fe6bcc0a9467360abfab015b7ae70384563e895b68ff",
+      "counts": {},
+      "os": null,
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "9f5ec2b38ea82283c6369eb5360c54a737cf9cc9954423009222a9ec16fd59f9"
+    },
+    {
+      "ref": "rancher/mirrored-library-traefik:3.7.13",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "25-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/mirrored-library-traefik@sha256:f86a2cab1b5c649070c49f883c743dd32d8485a56e3368c5f93b9e91f1e91259"
+      ],
+      "imageID": "sha256:88d3f28abf1469b03faff610614e7c3699bf001b8c4e8b2079d059673d2f1bef",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.1"
+      },
+      "counts": {
+        "HIGH": 33,
+        "LOW": 30,
+        "MEDIUM": 48,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 21,
+      "criticalIDs": [],
+      "sha256": "62ad0fad2db6bc3c3814d17f44bab91da3b17b765b6103a77f75cf74cbf2f484"
+    },
+    {
+      "ref": "rancher/mirrored-library-traefik:3.7.13",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "25-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/mirrored-library-traefik@sha256:f86a2cab1b5c649070c49f883c743dd32d8485a56e3368c5f93b9e91f1e91259"
+      ],
+      "imageID": "sha256:8931bb3e2602443324bd3bac4192af9652d6251482d17adda804113e109e588f",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.1"
+      },
+      "counts": {
+        "HIGH": 33,
+        "LOW": 30,
+        "MEDIUM": 48,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 21,
+      "criticalIDs": [],
+      "sha256": "d1c6d51339d34709ac999ebab6b72a1975a299a7c7042b0ccce6b918896bc937"
+    },
+    {
+      "ref": "rancher/mirrored-metrics-server:v0.9.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "26-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/mirrored-metrics-server@sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+      ],
+      "imageID": "sha256:d7b01abacd67fcd2cd2f61b87cb46c850c4f090e77d3d5ae0878b9894e0fcd0f",
+      "os": {
+        "Family": "debian",
+        "Name": "13.5"
+      },
+      "counts": {
+        "HIGH": 28,
+        "LOW": 4,
+        "MEDIUM": 24,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 25,
+      "criticalIDs": [],
+      "sha256": "ff098bafc3aab99fe56ea53afb192e9a2cfe89beb4d7d3d28f408cd0aa425527"
+    },
+    {
+      "ref": "rancher/mirrored-metrics-server:v0.9.0",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "26-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/mirrored-metrics-server@sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+      ],
+      "imageID": "sha256:37ceda8805d2e3bca331bcdd659d9cf8d3b4075a68b288054c88e62232d52883",
+      "os": {
+        "Family": "debian",
+        "Name": "13.5"
+      },
+      "counts": {
+        "HIGH": 28,
+        "LOW": 4,
+        "MEDIUM": 24,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 25,
+      "criticalIDs": [],
+      "sha256": "a30176df4d851e6881a320a4e045f2b55e6a6bfa98185eb68917842223d40fe9"
+    },
+    {
+      "ref": "rancher/mirrored-pause:3.10.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "27-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"
+      ],
+      "imageID": "sha256:4a83b15d3ecfe0d916b2d0a7991bc2854a629b8097017c2ee1ff65b30ae4c07c",
+      "counts": {},
+      "os": null,
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "8ee76142f62da7d3f73bbd198d635cbcb6551557d10f270afb92b5f57ccea0a8"
+    },
+    {
+      "ref": "rancher/mirrored-pause:3.10.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "27-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"
+      ],
+      "imageID": "sha256:3884a337192318652b28de0de1aeb07f446a14f220feb5066f03e93f23ea3b60",
+      "counts": {},
+      "os": null,
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "0b99c39ba5511956552716f9f86f2a1e648bfd819d45f0486354c3433227a5a4"
+    },
+    {
+      "ref": "registry:3.1.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/amd64",
+      "report": "28-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
+      ],
+      "imageID": "sha256:39a2a88344598be51c03d6829b40dd29fcda04ce1e01ef1f7596b5af744276ce",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.4"
+      },
+      "counts": {
+        "HIGH": 27,
+        "LOW": 17,
+        "MEDIUM": 39,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 17,
+      "criticalIDs": [],
+      "sha256": "3ef62c188e32607277b5c52f2bc042f95fce22f4932a4b57187fc9c18f306b81"
+    },
+    {
+      "ref": "registry:3.1.2",
+      "scopes": [
+        "runtime"
+      ],
+      "source": "internal/localdev.RequiredImages",
+      "platform": "linux/arm64",
+      "report": "28-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
+      ],
+      "imageID": "sha256:4f303374c1a09ef0f84555981da3b20cf9dd1530de5d86d58ac850f509ae57c8",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.4"
+      },
+      "counts": {
+        "HIGH": 27,
+        "LOW": 17,
+        "MEDIUM": 39,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 17,
+      "criticalIDs": [],
+      "sha256": "054b5d1f71cc90fb7a1b1f1e2f7a23c134b318c58717eaf5b6b87fee46616434"
+    }
+  ],
+  "candidateScans": [
+    {
+      "ref": "skali-dependency-review:015-amd64",
+      "scopes": [
+        "candidate"
+      ],
+      "platform": "linux/amd64",
+      "report": "candidate-linux-amd64.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "skali-dependency-review@sha256:906f7c84bb1c797ce2e1dffd7e37c5fe7b9e6af0fd423701048e2fe225e363c5"
+      ],
+      "imageID": "sha256:906f7c84bb1c797ce2e1dffd7e37c5fe7b9e6af0fd423701048e2fe225e363c5",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {},
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "095ad3a9b28a0339162cc7fccb15b7e4074ed93286c65989b5f7f1c79d9e2ac9"
+    },
+    {
+      "ref": "skali-dependency-review:015-arm64",
+      "scopes": [
+        "candidate"
+      ],
+      "platform": "linux/arm64",
+      "report": "candidate-linux-arm64.json",
+      "status": "scanned",
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "skali-dependency-review@sha256:e18a2ef30a3234cf63f9c8c1536884a55014dbc807b2a029248e16201f14436d"
+      ],
+      "imageID": "sha256:e18a2ef30a3234cf63f9c8c1536884a55014dbc807b2a029248e16201f14436d",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.24.3"
+      },
+      "counts": {},
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "74127e46a866c8e61a48feff30957687e1f2357594db4dcbbecd32dd42a0bb47"
+    }
+  ],
+  "comparisonScans": [
+    {
+      "ref": "quay.io/jetstack/cert-manager-controller:v1.21.4",
+      "scopes": [
+        "comparison"
+      ],
+      "platform": "linux/amd64",
+      "report": "comparison/cert-manager-controller:v1.21.4.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "quay.io/jetstack/cert-manager-controller@sha256:797e6681925f16de9db1661c1aa59404ee47588e0a0a2ab2223a5747bc81a287"
+      ],
+      "imageID": "sha256:d32a7a02f19f31ddb4b973de4945ea9278d0d9ca0575c92c53f94bd3d19e1145",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {},
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "f5eec7c78f18da0f8f968b74e43260a29fdc51df9c4e23091f011036cf7b1a06"
+    },
+    {
+      "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.3",
+      "scopes": [
+        "comparison"
+      ],
+      "platform": "linux/amd64",
+      "report": "comparison/cloudnative-pg:1.30.3.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:9f17767e19b273220953f92a5554da7ed6b4aef8c99eae64340c3f8215136357"
+      ],
+      "imageID": "sha256:917650c26790c2f43c4bd33976baa2f4b5dd4aabc05775d757f247f3ce20d8cd",
+      "os": {
+        "Family": "debian",
+        "Name": "13.8"
+      },
+      "counts": {
+        "HIGH": 2,
+        "MEDIUM": 2
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "21d4f4478191fc3712774abf2b2f5816977268d2b84db3878dd563243a819144"
+    },
+    {
+      "ref": "rancher/k3s:v1.36.8-k3s1",
+      "scopes": [
+        "comparison"
+      ],
+      "platform": "linux/amd64",
+      "report": "comparison/k3s:v1.36.8-k3s1.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "rancher/k3s@sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834"
+      ],
+      "imageID": "sha256:a66fdfc01d5d7195f8782b082b57733ed594f59a7f5fe63be65be4ebee92a236",
+      "os": null,
+      "counts": {
+        "HIGH": 19,
+        "LOW": 2,
+        "MEDIUM": 17,
+        "UNKNOWN": 1
+      },
+      "highOrCriticalIDs": 15,
+      "criticalIDs": [],
+      "sha256": "8feb5b687bf7b5beaa1d74425c1f13182cb0b088b15f2b6b1d36bd486326ae85"
+    },
+    {
+      "ref": "registry:3.1.5",
+      "scopes": [
+        "comparison"
+      ],
+      "platform": "linux/amd64",
+      "report": "comparison/registry:3.1.5.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "registry@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586"
+      ],
+      "imageID": "sha256:ab48fe8a81bdab4d77aea4e2f23a97d5aa59a7905a258dfbbd3a5a473c200138",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "d6253a2fb1f05f7e3a5d135bd2d777f8ff02234cc12163219f10feeb96435d51"
+    },
+    {
+      "ref": "chrislusf/seaweedfs:4.59",
+      "scopes": [
+        "comparison"
+      ],
+      "platform": "linux/amd64",
+      "report": "comparison/seaweedfs:4.59.json",
+      "status": "scanned",
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
+      ],
+      "imageID": "sha256:f252f631f4bffc6ad77a9f86396bd25d5fd5ca04a382d43e67ed1418e8ce65be",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {},
+      "highOrCriticalIDs": 0,
+      "criticalIDs": [],
+      "sha256": "b5689dd176b3900082a7c51d4c496362f3f4aa79e7885dda75817286446545e1"
+    }
+  ]
+}
