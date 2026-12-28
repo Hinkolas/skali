@@ -22,13 +22,13 @@ import (
 func k3sBuiltinImages() []string {
 	return []string{
 		"rancher/mirrored-pause:3.10.2",
-		"rancher/mirrored-coredns-coredns:1.14.7",
-		"rancher/klipper-helm:v0.13.3-build20260727",
-		"rancher/mirrored-library-traefik:3.7.13",
-		"rancher/klipper-lb:v0.4.17",
-		"rancher/local-path-provisioner:v0.0.37",
-		"rancher/mirrored-metrics-server:v0.9.0",
-		"rancher/mirrored-library-busybox:1.37.0",
+		"rancher/mirrored-coredns-coredns:1.15.0",
+		"rancher/klipper-helm:v0.14.2-build20261207",
+		"rancher/mirrored-library-traefik:3.8.1",
+		"rancher/klipper-lb:v0.4.18",
+		"rancher/local-path-provisioner:v0.0.38",
+		"rancher/mirrored-metrics-server:v0.9.1",
+		"rancher/mirrored-library-busybox:1.38.0",
 	}
 }
 

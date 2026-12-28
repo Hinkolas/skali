@@ -89,7 +89,7 @@ use a fresh cluster name and a private kubeconfig.
 ```sh
 task db
 cluster="skali-registry-test-$$"
-k3d cluster create "$cluster" --image rancher/k3s:v1.36.5-k3s1 --agents 1 \
+k3d cluster create "$cluster" --image rancher/k3s:v1.36.8-k3s1 --agents 1 \
   --no-lb --kubeconfig-update-default=false --kubeconfig-switch-context=false \
   --k3s-node-label 'skali.dev/capability-registry=true@all' --wait
 config=$(mktemp)
@@ -130,12 +130,13 @@ task test:cluster:registry-upgrade -- pair
 
 The test builds the old CLI and host services from the local `v0.1.4`
 Git tag and uses its published control-plane image. It stamps the checkout
-as `v0.1.5-rc.4` for the test only. To rehearse the stable upgrade path,
+as `v0.1.5-rc.5` for the test only. To rehearse the stable upgrade path,
 set `SKALI_TEST_UPGRADE_TARGET=v0.1.5` when running the task.
 The guests import the images into k3s
 and serve candidate binaries, release metadata and checksums on loopback.
 This exercises the actual upgrade and CLI handoff without publishing a
-release. Both versions use the same k3s pin. The second scenario adds an
+release. The rehearsal generates each release’s metadata from its own source and
+upgrades k3s from v1.36.5 to v1.36.8. The second scenario adds an
 agent with registry and object-storage capabilities. The test checks the
 ready registry replica count and asks the SeaweedFS master for the storage
 hosts of each writable registry volume.

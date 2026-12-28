@@ -182,6 +182,17 @@ def upgrade():
 
 
 def interrupt():
+    # Upgrading k3s restarts the API server before the migration. Reconnect
+    # the watch and read the current state again after each disconnect.
+    deadline = time.monotonic() + 1800
+    while time.monotonic() < deadline:
+        if watch_migration():
+            return
+        time.sleep(1)
+    raise RuntimeError("cluster watch timed out before commit")
+
+
+def watch_migration():
     # Keep one watch open so even the short boundary between commit and
     # rollout is observable. Kill the service process and let systemd restart it.
     template = '{{index .data "state.json"}}|||{{index .data "registry-migration.json"}}{{"\\n"}}'
@@ -244,8 +255,8 @@ def interrupt():
                     )
                     Path("committed").write_text(migration)
                     print("Interrupted after commit", flush=True)
-                    return
-            raise RuntimeError("cluster watch ended before commit")
+                    return True
+            return False
         finally:
             watcher.terminate()
 

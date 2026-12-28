@@ -52,6 +52,10 @@ func runRegistryS3(t *testing.T, f *bucketLiveFixture) {
 	bucket := driveLiveBucket(t, c, f.db, project, env, "registry")
 	other := driveLiveBucket(t, c, f.db, project, env, "other")
 	ns := kubernetes.NamespaceName(env.ID.String())
+	// Exercise the registry policy on the disposable claim, leaving the other
+	// bucket on the ordinary application policy.
+	_, err := c.deps.Seaweed.EnsureBucketConfiguration(ctx, bucket.BucketName, seaweed.RegistryBucketPolicy(bucket.BucketName), nil)
+	require.NoError(t, err)
 	token := configureTestRegistry(t, f, ns, bucket.BucketName)
 	web := &http.Client{
 		Timeout:       2 * time.Minute,
@@ -71,7 +75,7 @@ func runRegistryS3(t *testing.T, f *bucketLiveFixture) {
 	index := registryIndex(t)
 	// Compute the shared layer digest before timing either backend. The
 	// filesystem control is ephemeral, and timings are diagnostic only.
-	_, err := index.Digest()
+	_, err = index.Digest()
 	require.NoError(t, err)
 	measure := func(backend string, src, dst registryReplica) {
 		t.Helper()
@@ -137,7 +141,18 @@ func checkRegistryBucket(t *testing.T, f *bucketLiveFixture, ns, bucket, other s
 	}
 	require.Greater(t, size, int64(32<<20))
 	require.Less(t, size, int64(36<<20), "the two platforms should share a single copy of the large layer")
-	_, err = client.PutObject(ctx, other, "probe", strings.NewReader("probe"), 5, minio.PutObjectOptions{})
+	// Distribution sets this header even for ordinary object writes. Verify
+	// the exception is limited to private ACLs on the registry's own objects.
+	put := func(target, acl string) error {
+		_, err := client.PutObject(ctx, target, "probe", strings.NewReader("probe"), 5,
+			minio.PutObjectOptions{UserMetadata: map[string]string{"X-Amz-Acl": acl}})
+		return err
+	}
+	require.NoError(t, put(bucket, "private"))
+	require.NoError(t, client.RemoveObject(ctx, bucket, "probe", minio.RemoveObjectOptions{}))
+	err = put(bucket, "public-read")
+	require.Equal(t, "AccessDenied", minio.ToErrorResponse(err).Code, "public ACL: %v", err)
+	err = put(other, "private")
 	require.Equal(t, "AccessDenied", minio.ToErrorResponse(err).Code, "cross-bucket write: %v", err)
 }
 

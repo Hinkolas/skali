@@ -8,26 +8,13 @@ import (
 	"github.com/Hinkolas/skali/internal/installer/host"
 )
 
-// k3sSignalsStackedAppArmor says whether K3sVersion's embedded containerd
-// lets a container's processes signal each other when the host's AppArmor
-// stacks the container's profile. Ubuntu's
-// kernel.apparmor_restrict_unprivileged_unconfined turns runc's profile
-// change into the stacked label <profile>//&unconfined, and containerd's
-// default profile allowed signals only to the bare name until
-// containerd#14487 (containerd 2.3.8 and 2.4.3). Without it PostgreSQL
-// cannot signal its own backends and never starts.
-//
-// Set it to true with the first pin whose k3s bundles such a containerd:
-// the preflight then stops refusing those hosts.
-const k3sSignalsStackedAppArmor = false
-
 // containerdProfile is the AppArmor profile containerd loads for
 // containers that ask for the runtime default.
 const containerdProfile = "cri-containerd.apparmor.d"
 
-// signalProbeProfile stands in for containerd's default profile before k3s
-// is installed: everything allowed, signals only to its own bare name, as
-// containerd's template grants them before containerd#14487.
+// Match the bare and stacked peers in the pinned containerd 2.3.8
+// profile (containerd#14487). AppArmor can stack the profile when
+// unprivileged unconfined transitions are restricted.
 const signalProbeProfile = "skali-signal-probe"
 
 const signalProbeProfileText = `profile ` + signalProbeProfile + ` flags=(attach_disconnected,mediate_deleted) {
@@ -36,7 +23,9 @@ const signalProbeProfileText = `profile ` + signalProbeProfile + ` flags=(attach
   capability,
   umount,
   ptrace (trace,tracedby,read,readby) peer=` + signalProbeProfile + `,
+  ptrace (trace,tracedby,read,readby) peer=` + signalProbeProfile + `//&unconfined,
   signal (send,receive) peer=` + signalProbeProfile + `,
+  signal (send,receive) peer=` + signalProbeProfile + `//&unconfined,
 }
 `
 
@@ -57,10 +46,8 @@ const (
 // errContainerSignalsDenied refuses a host whose AppArmor would stop
 // every container from signalling its own processes under the k3s this
 // release installs.
-var errContainerSignalsDenied = errors.New("this host's AppArmor stops processes inside a container from signalling each other " +
-	"under the k3s this Skali release installs (its containerd predates the fix for stacked AppArmor labels, containerd#14487), " +
-	"so PostgreSQL and other workloads cannot start. Skali does not support Ubuntu 26.04 or newer yet. " +
-	"Install on Ubuntu 24.04 LTS or Debian, or wait for a Skali release whose k3s includes containerd 2.3.8 or newer")
+var errContainerSignalsDenied = errors.New("AppArmor denied signals between processes in the container profile probe. " +
+	"PostgreSQL requires these signals to start. Check the host's AppArmor policy and kernel audit log before retrying")
 
 // stackingRestricted reports whether AppArmor is enabled and restricts
 // unprivileged unconfined profile changes, the setting under which runc's
@@ -126,9 +113,6 @@ func probeFreshHostSignals(ctx context.Context, runner host.Runner) signalVerdic
 // could not run PostgreSQL. A probe that cannot run refuses nothing: the
 // hosts it protects all carry AppArmor's tooling.
 func preflightContainerSignals(ctx context.Context, runner host.Runner) error {
-	if k3sSignalsStackedAppArmor {
-		return nil
-	}
 	if probeFreshHostSignals(ctx, runner) == signalsDenied {
 		return errContainerSignalsDenied
 	}
@@ -155,6 +139,6 @@ func diagnoseContainerSignals(ctx context.Context, runner host.Runner, diagnosis
 			Detail: "AppArmor denies signals between a container's own processes (stacked " + containerdProfile +
 				" label); PostgreSQL cannot start or checkpoint",
 		})
-		suggest("upgrade to a Skali release whose k3s bundles containerd 2.3.8 or newer, or move the node to Ubuntu 24.04 LTS or Debian")
+		suggest("check the loaded containerd AppArmor profile and kernel audit log. Upgrade older nodes to a k3s release with containerd 2.3.8 or 2.4.3 or newer")
 	}
 }

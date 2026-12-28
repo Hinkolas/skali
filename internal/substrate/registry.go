@@ -53,7 +53,7 @@ func (c *Controller) ensureRegistryStorage(ctx context.Context) (bool, error) {
 	} else if err := sw.EnsureBucket(ctx, bucket); err != nil {
 		return false, err
 	}
-	if _, err := sw.EnsureBucketConfiguration(ctx, bucket, seaweed.BucketPolicy(bucket), nil); err != nil {
+	if _, err := sw.EnsureBucketConfiguration(ctx, bucket, seaweed.RegistryBucketPolicy(bucket), nil); err != nil {
 		return false, err
 	}
 
