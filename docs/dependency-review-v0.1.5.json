@@ -402,7 +402,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "28ddce31127f8b89e8b46e3f93f362886081613f2c1a5b9330699b70c1987d22"
+      "sha256": "bcab7ee5d356b779512d62428ba940ed0ec738d85b61e323d85c7c358f7673b0"
     },
     {
       "ref": "alpine:3.25.1",
@@ -430,7 +430,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "2b077cfab592a7ef6e24db90370caff2b787b234d831fe18fc4daa383c48baa1"
+      "sha256": "c836bece34d6c0b92b6040e4788f7ce9a0b3c63fcfe5ea1ea294e41aa731d38c"
     },
     {
       "ref": "alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -458,7 +458,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "e72f4387efb45bdf5fda3c2bad13513912e88e3e181bd833dcbb9a46e28763d8"
+      "sha256": "2de929eb7a3a3a2b421818cf28156743a3b033dc4d9e11b138f32850572f9538"
     },
     {
       "ref": "alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -486,7 +486,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "fa7bcf5f83976f15504ac8f6c36cf01e2c223fa12ad15202d3a1a3f9a8d1e542"
+      "sha256": "8a07efe1a616431f36fffd556834306f1748a849cba694e77c9d5fa7e4392268"
     },
     {
       "ref": "chrislusf/seaweedfs:4.59",
@@ -510,7 +510,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "55bc6a782f3361aca436cd3920c8c9bc11b608c2729f6f148012ed0f0a6ffc83"
+      "sha256": "9c97e6948b53eaa395157d3eaaf349e408194a63e3adc1e2f9fa0052d1683d86"
     },
     {
       "ref": "chrislusf/seaweedfs:4.59",
@@ -534,7 +534,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "a89da88785e67e42dabf71b0f3671307c297cbe792ffeae79087e69f6ec7486e"
+      "sha256": "165e3a9baabdcdb09bbe31c24ef6097e7a0473518f0731905eaffecd9b6ec342"
     },
     {
       "ref": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -562,7 +562,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "e973b464d2015aada6f853fcbf76ec1a1ea45199ad531e4ab6d1c9fa5ff84ed3"
+      "sha256": "0e540478127bbd4641b204714536f8e898b9b613951be2aadfbae49fcc13fea5"
     },
     {
       "ref": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -590,7 +590,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "9399cdf02f378d7e60248c04b1def01bcf9b592e76a6855c226c92458ef3d851"
+      "sha256": "a23bc69ade9765efc90b6e99a5e80b2be82efee5b9b8a7ea4c50f5cfcef751d9"
     },
     {
       "ref": "docker.io/library/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
@@ -623,7 +623,7 @@
         "CVE-2025-68121",
         "CVE-2026-6653"
       ],
-      "sha256": "15b855d45004e03fc0d9c4085d0954d4b69a5b8902ecabb9549a84ed9f93743a"
+      "sha256": "fd2640c8db88b662b8e8bc7bde625802e8711ddbaa70ff35bd732214d2889d16"
     },
     {
       "ref": "docker.io/library/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
@@ -656,7 +656,7 @@
         "CVE-2025-68121",
         "CVE-2026-6653"
       ],
-      "sha256": "2ec022157c5862ae82686cbbd2e3f557741064322fd435e0bccdf45aa321eb77"
+      "sha256": "451b356472bdd58612cc52a1b96456577a8b594a79a836e3c319f3e0b2988252"
     },
     {
       "ref": "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
@@ -685,7 +685,7 @@
       },
       "highOrCriticalIDs": 33,
       "criticalIDs": [],
-      "sha256": "5b0c35db34c9e88154c45386a46aa997a1062422e96bf57b2709ff9761350a0a"
+      "sha256": "ada54ab2496adf916afd319976723f4b13b599b0e131adc21d7bc8bffdc32ef7"
     },
     {
       "ref": "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
@@ -714,7 +714,7 @@
       },
       "highOrCriticalIDs": 32,
       "criticalIDs": [],
-      "sha256": "ab0dc29526815628e5a803a9d0ee5ec19527393c8631c38f840d66a626614e41"
+      "sha256": "57a5ee05f570263867dc09711f0c26531f9257d16ac322c3e9c0c5e72343edb5"
     },
     {
       "ref": "docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0",
@@ -739,7 +739,7 @@
       "os": null,
       "highOrCriticalIDs": 17,
       "criticalIDs": [],
-      "sha256": "76df77c8562d6c55da1529d21570fd3c34ff6325779f494efe7e4008b03ddd82"
+      "sha256": "b84701978302720073de8a50d88d3f4f718ab1872c278b092fa0a8ae98f93b18"
     },
     {
       "ref": "docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0",
@@ -764,7 +764,7 @@
       "os": null,
       "highOrCriticalIDs": 17,
       "criticalIDs": [],
-      "sha256": "3274b442395869f1c96148f307b363b1aa235597244535fe07bbca486c608497"
+      "sha256": "59d572b65858bc79dfa93b9303db555d9839fdac83710d094f4b57b105a7cb6c"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.3",
@@ -791,7 +791,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "34ae30af3bea551ac1947cfeca2eac1b76172d194cd4967d9b9a991e9f1db3ea"
+      "sha256": "c59ebc6dc83334a0d37a604cab514206ebf901f7687a1a16fc77af7ceed55ee8"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.3",
@@ -818,7 +818,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "f223d919036965b25ddcfa01d43a6730c56ce7d17e17965d6d5c5102cb0e221c"
+      "sha256": "13e2b4b1e48f9b7abb3ce49e8a253a52bb9554d5043d7503e33556bc59c09dbc"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
@@ -850,7 +850,7 @@
       "criticalIDs": [
         "CVE-2026-6653"
       ],
-      "sha256": "ed356e146492903d858d08a3ef9480fe517e0052273783d6c1a2daa6f4dc11bc"
+      "sha256": "e6599d08f191f0d59e5be8bd2a6dd2eaf49d5dbe8fe6a0f0132db459f07dc131"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie",
@@ -882,7 +882,7 @@
       "criticalIDs": [
         "CVE-2026-6653"
       ],
-      "sha256": "96fe9fa3846b5e0f12d00670cfb377f58479de2ca0d11af3cc5bfe6b3ea72312"
+      "sha256": "59b0676316e996cadaafa5fb69b2c3fea3b217a92348853fa0b7c64520621355"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
@@ -914,7 +914,7 @@
       "criticalIDs": [
         "CVE-2026-6653"
       ],
-      "sha256": "0a473e02ed00a875fde807a61068807aa8cd4568fb5579527993596eeceff61e"
+      "sha256": "cd33d9d39ab77794c0ee76e250e9e41db9b51f449102244bc6b94a9eb7fca1bf"
     },
     {
       "ref": "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
@@ -946,7 +946,7 @@
       "criticalIDs": [
         "CVE-2026-6653"
       ],
-      "sha256": "740a000933355aa222d1b47ea6c1ecb4deaae5ac7db87a4435ba643a9eb650ec"
+      "sha256": "4becd0c83ca11666c9af362b0625d7273d4c8e242a3d12b9e5aae065f9beb50f"
     },
     {
       "ref": "ghcr.io/hinkolas/mirror/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -955,12 +955,26 @@
       ],
       "source": "build/skalid.release.Dockerfile",
       "platform": "linux/amd64",
-      "status": "scan failed",
-      "code": 1,
-      "log": "10-linux-amd64.log",
-      "sha256": "5294b60d1658fa92492a16cb3108f2cd02e2345942483f17dd7f4eec7840ac81",
-      "reason": "MANIFEST_UNKNOWN",
-      "upstreamReport": "3-linux-amd64.json"
+      "report": "10-linux-amd64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/amd64",
+      "digests": [
+        "ghcr.io/hinkolas/mirror/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
+      ],
+      "imageID": "sha256:846446f1570e732233d3026bfa80b922f2b2dee4a2bc9f0bf57825171ef9bd49",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "1d2f033cf417697baf45003fd8a921437b61752fae6953403814f52800b80ba5"
     },
     {
       "ref": "ghcr.io/hinkolas/mirror/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
@@ -969,12 +983,26 @@
       ],
       "source": "build/skalid.release.Dockerfile",
       "platform": "linux/arm64",
-      "status": "scan failed",
-      "code": 1,
-      "log": "10-linux-arm64.log",
-      "sha256": "1fe1c8a9f7fffebc53b068919bd110621ca4a9f82fa03e61275386f544a9e18e",
-      "reason": "MANIFEST_UNKNOWN",
-      "upstreamReport": "3-linux-arm64.json"
+      "report": "10-linux-arm64.json",
+      "status": "scanned",
+      "code": 0,
+      "actualPlatform": "linux/arm64",
+      "digests": [
+        "ghcr.io/hinkolas/mirror/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
+      ],
+      "imageID": "sha256:d465dffe275a416c4cf6fbd2dc0470791424c2b58d101f4b18df22d125314521",
+      "os": {
+        "Family": "alpine",
+        "Name": "3.25.1"
+      },
+      "counts": {
+        "HIGH": 3,
+        "LOW": 3,
+        "MEDIUM": 6
+      },
+      "highOrCriticalIDs": 1,
+      "criticalIDs": [],
+      "sha256": "cc321bbe48232017b70c0c03aeba8cf535537900c0b38f0cf3526d6b6fb43809"
     },
     {
       "ref": "golang:1.26-alpine",
@@ -1002,7 +1030,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "b24cff23ce62d4eb0f88533198a5bd3b71e567c1a071c47be275e64a31a20e76"
+      "sha256": "362d19bf01f615700db518444533c313e3847715f7df50da8fc54a557c996358"
     },
     {
       "ref": "golang:1.26-alpine",
@@ -1030,7 +1058,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "941fcce60651155a81375a83a7613f0af5573f9f83b4477c4c25f3e9d6da86f8"
+      "sha256": "5a34b18d11ec23769232ecb62b664e60066931e287f9467067858a56b32c1a09"
     },
     {
       "ref": "golang:1.26.12-alpine",
@@ -1058,7 +1086,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "a9394365d605dd89551fe58dc3f812f29caf0fe7f6298189772badf65f23fd16"
+      "sha256": "1de06b56164bcb05ce396e37cf28fccfd81559cc2669c610b76ad546e92e22fa"
     },
     {
       "ref": "golang:1.26.12-alpine",
@@ -1086,7 +1114,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "20b9d79f29c74f2b866a15bfb06bc0524c0e090385aecdd99f845e3c7c071b0d"
+      "sha256": "3e0ace8dc8ae5e64f29d0d022e132d3c1951b5a7669f64e95680d90a8dfd7b4e"
     },
     {
       "ref": "node:24-alpine",
@@ -1114,7 +1142,7 @@
       },
       "highOrCriticalIDs": 24,
       "criticalIDs": [],
-      "sha256": "b68738a5cc3a8e2f4e59340452ea72827cedfadff43ad8dcab5a20c8c0fe7edc"
+      "sha256": "3eb49ec040a79a4ee65b30dfd5a89a3ca1144cd6f3ef458e9537946358d14f66"
     },
     {
       "ref": "node:24-alpine",
@@ -1142,7 +1170,7 @@
       },
       "highOrCriticalIDs": 24,
       "criticalIDs": [],
-      "sha256": "c36d865cfce8eab7fcc06eb412235c1421a3c3ea41ebc7067946b8f13f45abf1"
+      "sha256": "713c5e85c2e16ea18968dc30e26fcdeeb45ace43d848dfd0028b16832fb52145"
     },
     {
       "ref": "python:3.12-alpine3.25",
@@ -1171,7 +1199,7 @@
       },
       "highOrCriticalIDs": 2,
       "criticalIDs": [],
-      "sha256": "109830bb28e860b95b810bd3ac397036f8d5d4961dd832bd96ca7a78a532fcdb"
+      "sha256": "947141fbcafb87bc4cb18f91821ed7a7d315b486197124ae546a197f669f51fa"
     },
     {
       "ref": "python:3.12-alpine3.25",
@@ -1200,7 +1228,7 @@
       },
       "highOrCriticalIDs": 2,
       "criticalIDs": [],
-      "sha256": "dea4f602f9d941a1e0e1da37325af2278f87be11afe66633995cc0eea76bedb8"
+      "sha256": "0ab7af667613a00916c8eedec15fb6d0446ee2f64e04363bdff455aff6e6d1cb"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-acmesolver:v1.21.4",
@@ -1224,7 +1252,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "55c2e4803bcf22d128982a3c40b08f4a3caf5182b0a8a9b092c15602d3db9a81"
+      "sha256": "1ee56299e5d1e61b40f7e97d16a2e21b5235a474408f05f938b703a2eefdd4b2"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-acmesolver:v1.21.4",
@@ -1248,7 +1276,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "765bc41b75fe9d86614ec8fbe54b9b91669f65bb797192286bbdf5ff4481e844"
+      "sha256": "cdb116eab65c3ba810d664393740b9d2e22fab295105d4c3e3a6b6cad2aaa24f"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-cainjector:v1.21.4",
@@ -1272,7 +1300,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "e1c996d9cb6eea51da0761ffeb017cb1ac40b39300815f0bc52830cf42fd5ee6"
+      "sha256": "3d46c64bef30f66ec27867c3e8b57e8bae09d9959449bbb68a5d27855771fa8e"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-cainjector:v1.21.4",
@@ -1296,7 +1324,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "2c82e44ffa74d7d0c075b152709564b2c51b6c49f20de6c5e90db870c1099d9a"
+      "sha256": "e19c671bba34f4690a66cae7f97fc39f2386f17c9ea24a04ebfb035447d11d75"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-controller:v1.21.4",
@@ -1320,7 +1348,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "457d1cd1755dace68dc8f4a0ba2c36a4cbfabe6bc48fccb4d02ad36c1f4240e5"
+      "sha256": "e3b0fac89611092e74e0371ab1845b80710426a5c7dd83c18784e7a028c79ed8"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-controller:v1.21.4",
@@ -1344,7 +1372,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "594af3e66385f6ac6d56d8db30739ad3c9c946e93e294f5d06c1aad05b3f7887"
+      "sha256": "5b3960b68260fc6091e1d2d4d7f6974a79eaab8a65c19152b817f03aaa89410a"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-webhook:v1.21.4",
@@ -1368,7 +1396,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "b83ec8f2715d0eb869dc02d9c686d3fb06f8db5e1fec7fef4ef5974b8545b195"
+      "sha256": "c1acf88ef1934ed4b6042a37ce69e9cc5709a8614aa4086576434dd739392549"
     },
     {
       "ref": "quay.io/jetstack/cert-manager-webhook:v1.21.4",
@@ -1392,7 +1420,7 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "c04974913b8efce489d208e768c15265aac5c86203cc285b43cc0ab5e0bbd633"
+      "sha256": "703fb616567416829da9e5269ac5055c152abca5f1e38ef16c53aa7fac7c9d79"
     },
     {
       "ref": "rancher/k3s:v1.36.8-k3s1",
@@ -1418,7 +1446,7 @@
       "os": null,
       "highOrCriticalIDs": 15,
       "criticalIDs": [],
-      "sha256": "5c6122848405aacef3552123e1b5891ff5da2e1c675c5e771ed192cda9a31e8e"
+      "sha256": "caaf983cd7bf425086f6e1e1e3dad83f76b4e0282616a5a56d7df3c644ce864f"
     },
     {
       "ref": "rancher/k3s:v1.36.8-k3s1",
@@ -1444,7 +1472,7 @@
       "os": null,
       "highOrCriticalIDs": 15,
       "criticalIDs": [],
-      "sha256": "6ac08cb7d33fdf1e2046daa0c780ab47b8df30a5d8e279650450608168642732"
+      "sha256": "97f8c549adc115782b9a423b8482f86f42e6db47bb0c86099b0a172e8204e3b5"
     },
     {
       "ref": "rancher/klipper-helm:v0.14.2-build20261207",
@@ -1472,7 +1500,7 @@
       },
       "highOrCriticalIDs": 7,
       "criticalIDs": [],
-      "sha256": "546ff88c609a3073a4d68096a8e088944badae887915843e7d7905b2a1191aeb"
+      "sha256": "4f6de29cae35159d10d581db3ae815130b6a4eb12e472e4caba71963d284cb60"
     },
     {
       "ref": "rancher/klipper-helm:v0.14.2-build20261207",
@@ -1500,7 +1528,7 @@
       },
       "highOrCriticalIDs": 7,
       "criticalIDs": [],
-      "sha256": "4137b08d734bbed27b53706c45ee0718f50d5e4f236d57a71d2264193d9c6926"
+      "sha256": "b98d3ed86c67031cf509f05ac8e9547ba73a403b3673a03f1cff11cd7af5f738"
     },
     {
       "ref": "rancher/klipper-lb:v0.4.18",
@@ -1528,7 +1556,7 @@
       },
       "highOrCriticalIDs": 3,
       "criticalIDs": [],
-      "sha256": "17703a69a6d39fbe4302a5ea7e763c496bb39f41ca191fe0e71f79e2824494a4"
+      "sha256": "75de72d237e9ae2070b8e022fbfc853591dd9ec5a97f9c85f07a3843f2f948c8"
     },
     {
       "ref": "rancher/klipper-lb:v0.4.18",
@@ -1556,7 +1584,7 @@
       },
       "highOrCriticalIDs": 3,
       "criticalIDs": [],
-      "sha256": "0fc32da62942715f73b9e74bbdb4603b433743f18f7e5a347a85634398a06695"
+      "sha256": "06c22d906a7ae34cfd133fa348b25331026dc0d6ee749303a5500e13421f09aa"
     },
     {
       "ref": "rancher/local-path-provisioner:v0.0.38",
@@ -1580,7 +1608,7 @@
       "os": null,
       "highOrCriticalIDs": 5,
       "criticalIDs": [],
-      "sha256": "8e575be8a5ae2dc14904da0aeff6e0e7f4e8b2617f5bc73a4daf18fa33626fe9"
+      "sha256": "0b91350fbbca7b436b8d3f5e7ec7ce229e9f4f3caa03809b59118571c43385ba"
     },
     {
       "ref": "rancher/local-path-provisioner:v0.0.38",
@@ -1604,7 +1632,7 @@
       "os": null,
       "highOrCriticalIDs": 5,
       "criticalIDs": [],
-      "sha256": "225ff884b5ccf2136092a4f0dd4f8041b045ce17f1d7309d88240d028ef41e3d"
+      "sha256": "44296956a58cb0d938f66dbe00a930c712afb01ec4324ace513d47c5912f0612"
     },
     {
       "ref": "rancher/mirrored-coredns-coredns:1.15.0",
@@ -1632,7 +1660,7 @@
       },
       "highOrCriticalIDs": 18,
       "criticalIDs": [],
-      "sha256": "4c1b522979ee53e50b106eb8d05bffeb2b73f5e12ae0d1107a25e4d969c6c68e"
+      "sha256": "fa81dfb8ee169d51f53b1836a6882b899d0238e277061e4a97f199b53c310085"
     },
     {
       "ref": "rancher/mirrored-coredns-coredns:1.15.0",
@@ -1660,7 +1688,7 @@
       },
       "highOrCriticalIDs": 18,
       "criticalIDs": [],
-      "sha256": "5431f459c697374cd845c93e4782a2e47e0eded76f328d06a37491dbbda19ea9"
+      "sha256": "58b0afb247aa5d8b048770f9c6ddab97b0df6e6562b8de6afbdcdf61954aa78c"
     },
     {
       "ref": "rancher/mirrored-library-busybox:1.38.0",
@@ -1681,7 +1709,7 @@
       "os": null,
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "e1b2ea82dac905a3205f9eab2a0deef86a68557eb5ce7b67a7157e342f6e25da"
+      "sha256": "9ed4581d381e8164665b598f6a67fefd53c2e3360475597e8a33b6876042fd34"
     },
     {
       "ref": "rancher/mirrored-library-busybox:1.38.0",
@@ -1702,7 +1730,7 @@
       "os": null,
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "6248bf9c4d8686c75f372dd149726cdaa90f50fdb3c653b4160b2286a09fd1b2"
+      "sha256": "7f1f2a14663d40cf7905aa3f3bf040e9cd8e9886d1067651dce8b0e201b00b9b"
     },
     {
       "ref": "rancher/mirrored-library-traefik:3.8.1",
@@ -1730,7 +1758,7 @@
       },
       "highOrCriticalIDs": 10,
       "criticalIDs": [],
-      "sha256": "2be67142ae92be839661258de00c963b5e56fddbfae904bd773df8ccdb271442"
+      "sha256": "04d997d622d929fc2389a63db99ccfe6c45d4056dcfbb893855cae122dff603b"
     },
     {
       "ref": "rancher/mirrored-library-traefik:3.8.1",
@@ -1758,7 +1786,7 @@
       },
       "highOrCriticalIDs": 10,
       "criticalIDs": [],
-      "sha256": "94c6a1b770d7edbe5d7d3eeaa4de391ed2f66d7a354cb7acea83bd67c58630fc"
+      "sha256": "119c6f793d7f1fef6edabc2e8b3aa2e5c65616a86c4e6ca31e68755a410f4aa3"
     },
     {
       "ref": "rancher/mirrored-metrics-server:v0.9.1",
@@ -1787,7 +1815,7 @@
       },
       "highOrCriticalIDs": 11,
       "criticalIDs": [],
-      "sha256": "23a3821589327845e69deafc308700dae9c4f28b1ed4c1ddf37367125f61ad6f"
+      "sha256": "3fda0442d2a7064c20e8ab2ebbda696304989e3a46f333b6f82fe7c4791052f3"
     },
     {
       "ref": "rancher/mirrored-metrics-server:v0.9.1",
@@ -1816,7 +1844,7 @@
       },
       "highOrCriticalIDs": 11,
       "criticalIDs": [],
-      "sha256": "abe08f30c6209aa6684c1f551b11662f4407c72145fdc0cecbafe7329abe5717"
+      "sha256": "e75939f312e186b61b0084e4b1d0098a4f882bba3955223d1b2973d856f62349"
     },
     {
       "ref": "rancher/mirrored-pause:3.10.2",
@@ -1837,7 +1865,7 @@
       "os": null,
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "de975620c36b55614d287f4ee56a1f5ebf114b95ac4510c06529d08663ac1e5d"
+      "sha256": "43d003b2780e5d6425bed92cdf2716f3bb8ead40d8580bc7908844b75cdd2831"
     },
     {
       "ref": "rancher/mirrored-pause:3.10.2",
@@ -1858,7 +1886,7 @@
       "os": null,
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "b932c967ab1c48740d70958f2962bb4f59b8eb6602da5ff4c2346c1dee465cb2"
+      "sha256": "173e6b50c9b511bc26eb92a301996c5f70fcdb50ee8a072abe00792b4b525abb"
     },
     {
       "ref": "registry:3.1.5",
@@ -1886,7 +1914,7 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "4dfcd9bda3a9b4cf6c8aadb1ee5795e7b0f847133b73511f3a87d649ff93073a"
+      "sha256": "b53c1093fd0128c9176d928481e477b11d0b43cbaded6670bdde765d89e5f469"
     },
     {
       "ref": "registry:3.1.5",
@@ -1914,12 +1942,12 @@
       },
       "highOrCriticalIDs": 1,
       "criticalIDs": [],
-      "sha256": "70bcf68ad7ce0af417a414029548b829f489ff16d27c0491c622f3bbe7eb7d36"
+      "sha256": "e265235041f48e1c2f4072a8e14bb06dfa8d65093207b80d898a5fe2e13f4998"
     }
   ],
   "candidateScans": [
     {
-      "ref": "skali-dependency-review:015rc5-amd64",
+      "ref": "skali-dependency-review:015rc5mirror-amd64",
       "scopes": [
         "candidate"
       ],
@@ -1928,9 +1956,9 @@
       "status": "scanned",
       "actualPlatform": "linux/amd64",
       "digests": [
-        "skali-dependency-review@sha256:4391c9cc9c0fe6a990a1b1bda728412338347a59c6a4d5f62cde5a4445d5a0a8"
+        "skali-dependency-review@sha256:ee602d9fb5a6e3d780eb332edeb128acdc68faf7f099bb2e1de31c89ad67ec8b"
       ],
-      "imageID": "sha256:4391c9cc9c0fe6a990a1b1bda728412338347a59c6a4d5f62cde5a4445d5a0a8",
+      "imageID": "sha256:ee602d9fb5a6e3d780eb332edeb128acdc68faf7f099bb2e1de31c89ad67ec8b",
       "os": {
         "Family": "alpine",
         "Name": "3.25.1"
@@ -1938,12 +1966,12 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "3dc6da32369ea1815b54e2634ae12aec1e7f107bdfaaca4275dd3799f7560470",
-      "base": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+      "sha256": "2f741081f44425d505ec67fc9cb28c120c446b1fb9d1808a5816c978d32c1c33",
+      "base": "ghcr.io/hinkolas/mirror/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
       "version": "v0.1.5-rc.5"
     },
     {
-      "ref": "skali-dependency-review:015rc5-arm64",
+      "ref": "skali-dependency-review:015rc5mirror-arm64",
       "scopes": [
         "candidate"
       ],
@@ -1952,9 +1980,9 @@
       "status": "scanned",
       "actualPlatform": "linux/arm64",
       "digests": [
-        "skali-dependency-review@sha256:0a01238ddea6f6e066510ca61ba22257e0b4199b769f1e038108fe1d916cd0bd"
+        "skali-dependency-review@sha256:46ca165f2f026aceb4d2756101b6616f800a36cf209f66e2816d79e4c7168857"
       ],
-      "imageID": "sha256:0a01238ddea6f6e066510ca61ba22257e0b4199b769f1e038108fe1d916cd0bd",
+      "imageID": "sha256:46ca165f2f026aceb4d2756101b6616f800a36cf209f66e2816d79e4c7168857",
       "os": {
         "Family": "alpine",
         "Name": "3.25.1"
@@ -1962,8 +1990,8 @@
       "counts": {},
       "highOrCriticalIDs": 0,
       "criticalIDs": [],
-      "sha256": "9edc6c70b8bf4b98a10b8dd48f8935b8b83a757a96ec82a7e98befde41f5c4aa",
-      "base": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+      "sha256": "ae9d853ebd9a47ad00f40b113dc8b6652e61790946bf3e54057152a2c46149cf",
+      "base": "ghcr.io/hinkolas/mirror/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
       "version": "v0.1.5-rc.5"
     }
   ],

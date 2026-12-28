@@ -13,8 +13,7 @@ uses the same vulnerability database for the RC4 and RC5 runtime pins.
 The [evidence](dependency-review-v0.1.5.json) records input hashes, image
 IDs, digests, platforms, counts and report hashes. Trivy 0.76.1 used the
 database updated at 13:15 UTC. The inventory covers 29 references on
-two platforms. All 56 successful scans matched the requested architecture.
-The two missing scans are for the pending Alpine mirror, described below.
+two platforms. All 58 scans completed and matched the requested architecture.
 No advisories were suppressed. A package match alone cannot establish
 whether a particular deployment reaches the affected code.
 
@@ -37,8 +36,8 @@ whether a particular deployment reaches the affected code.
   and [postcss-selector-parser to 7.1.8](https://github.com/advisories/GHSA-67xj-gfww-g738).
 - The Alpine 3.25.1 base carries a high BusyBox advisory. Both daemon
   Dockerfiles require BusyBox 1.38.0-r13 or newer. The local release
-  builds used the embedded Studio, the RC5 version stamp and the release
-  Dockerfile with the Alpine registry path changed as described below.
+  builds used the embedded Studio, the RC5 version stamp, the release
+  Dockerfile and the verified Alpine and BuildKit mirrors.
 
 ## Cluster images
 
@@ -112,10 +111,10 @@ and recovery from a gateway outage.
 
 ## Mirror verification before tagging
 
-The new GHCR Alpine 3.25.1 reference returned `MANIFEST_UNKNOWN` on both
-architectures. The upstream Alpine image was scanned on both platforms and
-used to assemble the local candidates at the exact pinned index digest.
-The [mirror workflow](../.github/workflows/mirror.yml) must copy PostgreSQL,
-Alpine and BuildKit before CI and release builds consume their new references.
-Verify the mirror digests and repeat the image audit with the GHCR references
-before publishing. Retain the reports for the remaining upstream findings.
+The [mirror workflow](https://github.com/Hinkolas/skali/actions/runs/52369836487)
+copied PostgreSQL 17.12, Alpine 3.25.1 and BuildKit 0.35.2 to GHCR before
+the release branch began using them. All four GHCR indexes, including
+binfmt, matched the [pinned digests](../.github/mirrored-images.txt) and
+included Linux amd64 and arm64. The repeat audit covered both previously
+unavailable Alpine references. Both daemon images rebuilt from the mirrors
+scanned clean.
