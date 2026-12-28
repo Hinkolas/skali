@@ -95,10 +95,10 @@ func (c *Client) filer(ctx context.Context, method, path string, query url.Value
 	return c.doer.ServiceProxyDo(ctx, method, c.namespace, FilerService, FilerPort, path, query, body)
 }
 
-func (c *Client) master(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
+func (c *Client) master(ctx context.Context, method, path string, query url.Values) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, httpTimeout)
 	defer cancel()
-	return c.doer.ServiceProxyDo(ctx, http.MethodGet, c.namespace, MasterService, MasterPort, path, query, nil)
+	return c.doer.ServiceProxyDo(ctx, method, c.namespace, MasterService, MasterPort, path, query, nil)
 }
 
 // EnsureBucket creates the bucket directory; one directory = one bucket =
@@ -156,7 +156,7 @@ func (c *Client) DeleteBucket(ctx context.Context, name string) error {
 // vacuum. Any master proxies to the leader; a missing collection is
 // converged (a bucket that never took a write has none).
 func (c *Client) DeleteCollection(ctx context.Context, name string) error {
-	data, status, err := c.master(ctx, "/col/delete", url.Values{"collection": {name}})
+	data, status, err := c.master(ctx, http.MethodDelete, "/col/delete", url.Values{"collection": {name}})
 	if err != nil {
 		return err
 	}
@@ -403,7 +403,50 @@ func (c *Client) UpdateConf(ctx context.Context, fn func(*FilerConf) bool) error
 	if err != nil {
 		return err
 	}
-	_, status, err := c.filer(ctx, http.MethodPut, FilerConfPath, nil, data)
+	return c.writeConfLocked(ctx, data)
+}
+
+// EnsureInlineConf migrates filer.conf written by older filers. The 4.59
+// gateway reads lifecycle rules from the inline entry and fails if the
+// document still lives in chunks, even when the replication rule matches.
+// Keep the original bytes, including any fields unknown to Skali.
+func (c *Client) EnsureInlineConf(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, status, err := c.filer(ctx, http.MethodGet, FilerConfPath, url.Values{"metadata": {"true"}}, nil)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return nil
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("seaweed: read filer.conf metadata: status %d", status)
+	}
+	var entry struct {
+		Chunks []json.RawMessage `json:"chunks"`
+	}
+	if err := json.Unmarshal(data, &entry); err != nil {
+		return fmt.Errorf("seaweed: parse filer.conf metadata: %w", err)
+	}
+	if len(entry.Chunks) == 0 {
+		return nil
+	}
+	data, status, err = c.filer(ctx, http.MethodGet, FilerConfPath, nil, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("seaweed: read filer.conf for migration: status %d", status)
+	}
+	if !json.Valid(data) {
+		return errors.New("seaweed: cannot migrate filer.conf: invalid JSON")
+	}
+	return c.writeConfLocked(ctx, data)
+}
+
+func (c *Client) writeConfLocked(ctx context.Context, data []byte) error {
+	_, status, err := c.filer(ctx, http.MethodPut, FilerConfPath, url.Values{"saveInside": {"true"}}, data)
 	if err != nil {
 		return err
 	}
@@ -436,7 +479,7 @@ func (c *Client) confLocked(ctx context.Context) (FilerConf, error) {
 // and quota charges logical bytes, not fleet disk. The empty-named default
 // collection is skipped: buckets map 1:1 to collections named after them.
 func (c *Client) CollectionSizes(ctx context.Context) (map[string]CollectionStat, error) {
-	data, status, err := c.master(ctx, "/vol/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/vol/status", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +501,7 @@ func (c *Client) VolumeReport(ctx context.Context, replication string) (map[stri
 	if err != nil {
 		return nil, VolumeHealth{}, err
 	}
-	data, status, err := c.master(ctx, "/vol/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/vol/status", nil)
 	if err != nil {
 		return nil, VolumeHealth{}, err
 	}
@@ -479,7 +522,7 @@ func (c *Client) VolumeReport(ctx context.Context, replication string) (map[stri
 // category number; CollectionSizes stays the logical quota number. The
 // empty default collection counts here: it is disk all the same.
 func (c *Client) VolumeSizesByNode(ctx context.Context) (map[string]int64, error) {
-	data, status, err := c.master(ctx, "/vol/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/vol/status", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -509,7 +552,7 @@ func (c *Client) VolumeSizesByNode(ctx context.Context) (map[string]int64, error
 // they may still grow into counts against the server's free disk when it
 // derives its slots.
 func (c *Client) WritableVolumeSizes(ctx context.Context) (map[string][]int64, error) {
-	data, status, err := c.master(ctx, "/vol/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/vol/status", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +581,7 @@ func (c *Client) WritableVolumeSizes(ctx context.Context) (map[string][]int64, e
 // ClusterStatus reads the master cluster view: leadership and the peer
 // list, the probe's raft-health input.
 func (c *Client) ClusterStatus(ctx context.Context) (leader string, peers []string, err error) {
-	data, status, err := c.master(ctx, "/cluster/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/cluster/status", nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -556,7 +599,7 @@ func (c *Client) ClusterStatus(ctx context.Context) (leader string, peers []stri
 // server (a server counts from the moment it announces, volumes or not)
 // with the slots it offers and holds.
 func (c *Client) Slots(ctx context.Context) (SlotReport, error) {
-	data, status, err := c.master(ctx, "/dir/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/dir/status", nil)
 	if err != nil {
 		return SlotReport{}, err
 	}
@@ -586,7 +629,7 @@ func (c *Client) VolumeHealth(ctx context.Context, replication string) (VolumeHe
 	if err != nil {
 		return VolumeHealth{}, err
 	}
-	data, status, err := c.master(ctx, "/vol/status", nil)
+	data, status, err := c.master(ctx, http.MethodGet, "/vol/status", nil)
 	if err != nil {
 		return VolumeHealth{}, err
 	}

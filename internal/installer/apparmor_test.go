@@ -46,6 +46,7 @@ func TestPreflightContainerSignalsDenied(t *testing.T) {
 	profile, err := io.ReadAll(fake.Commands[0].Stdin)
 	require.NoError(t, err)
 	require.Contains(t, string(profile), "signal (send,receive) peer="+signalProbeProfile+",")
+	require.Contains(t, string(profile), "signal (send,receive) peer="+signalProbeProfile+"//&unconfined,")
 	require.Equal(t, "setpriv", fake.Commands[1].Name)
 	require.Contains(t, fake.Commands[1].Args, "aa-exec")
 	require.Contains(t, fake.Commands[1].Args, signalProbeProfile)
@@ -115,12 +116,9 @@ func TestDiagnoseContainerSignals(t *testing.T) {
 	require.Empty(t, fake.Commands)
 }
 
-// The refusal is tied to the k3s pin: a new pin must say whether its
-// containerd signals stacked peers.
+// Keep the preflight probe aligned with the profile installed by k3s.
 func TestK3sPinStackedAppArmorReviewed(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "v1.36.5+k3s1", K3sVersion,
-		"a new k3s pin: set k3sSignalsStackedAppArmor to whether its containerd is 2.3.8, 2.4.3 or newer "+
-			"(containerd#14487), then update this pin")
-	require.False(t, k3sSignalsStackedAppArmor)
+	require.Equal(t, "v1.36.8+k3s1", K3sVersion,
+		"review the new containerd AppArmor profile against signalProbeProfileText (containerd#14487)")
 }

@@ -12,10 +12,28 @@ installation, enrollment, and updates even when the platform is restarting.
 Kubernetes changes only when the selected release changes its pinned version;
 an ordinary Skali update does not unnecessarily restart Kubernetes.
 
+## Host updates in v0.1.5-rc.5
+
+Updating from v0.1.4 or RC4 upgrades k3s to v1.36.8+k3s1 and restarts it
+on each node. Allow for API interruptions and PostgreSQL pod restarts during
+the CloudNativePG operator update. The PostgreSQL versions stay at 17.12
+and 18.7. [Upgrade Skali before moving hosts to Ubuntu 26.04](limitations.md#ubuntu-2604-needs-an-updated-container-runtime).
+
+Existing S3 registries keep their data and skip the filesystem copy. The
+upgrade waits for the new daemon to reconcile the registry policy and
+for the SeaweedFS filers to finish rolling out. For browser uploads, list
+every header requested by the browser in the bucket’s `cors.allowedHeaders`,
+including `content-type` when needed. The new gateway rejects preflight
+requests for undeclared headers.
+
+If an older CLI reports that the operation is no longer current while k3s
+restarts, check Software Update once the API is reachable. If the same
+target is still running, repeat the original command with `--wait` to
+reconnect. Keep the terminal open through the registry approval step.
+
 ## v0.1.3 support scope
 
-Managed cluster hosts run Linux (Debian or Ubuntu 24.04 LTS; Ubuntu 26.04 and
-newer are not supported yet, see [limitations](limitations.md)), with local-path storage
+Managed cluster hosts run Linux (Debian or Ubuntu 24.04 LTS), with local-path storage
 for application volumes and the registry. Longhorn and Skali-managed macOS
 cluster VMs have been removed. The macOS CLI, remote cluster updates, and
 Docker-based `skali dev` remain supported.

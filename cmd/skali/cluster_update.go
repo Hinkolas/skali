@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/Hinkolas/skali/internal/client"
@@ -150,6 +151,12 @@ func waitAPIUpdate(ctx context.Context, out io.Writer, api *client.Client, id st
 		case <-ticker.C:
 		}
 		status, err := api.UpdateStatus(ctx)
+		// During a k3s restart the API may answer HTTP 200 without a
+		// cluster snapshot. Keep observing the accepted ID until the
+		// coordinator can confirm whether it is still current.
+		if err == nil && status.Operation == nil && !status.Managed && strings.HasPrefix(status.Reason, "cluster state unavailable: ") {
+			err = errors.New(status.Reason)
+		}
 		if err != nil {
 			if refusedAsWrongRelease(err) {
 				return handoffUpdateObservation(ctx, api, id)

@@ -153,9 +153,9 @@ a cluster or Docker on the laptop. See
 
 ### 3. Set up a server
 
-You need a Debian or Ubuntu 24.04 LTS server (amd64 or arm64) with ports 80
-and 443 reachable. Skali does not work on Ubuntu 26.04 or newer yet: the
-installer refuses those hosts (see [known limitations](docs/limitations.md)). Cluster hosts run Linux; the macOS CLI supports remote operations
+You need a Debian or Ubuntu LTS server (amd64 or arm64) with ports 80
+and 443 reachable. [Ubuntu 26.04 requires Skali v0.1.5-rc.5 or newer](docs/limitations.md#ubuntu-2604-needs-an-updated-container-runtime).
+Cluster hosts run Linux. The macOS CLI supports remote operations
 and Docker-based local development. Point DNS at the server
 first: an A record for the platform domain (for example `skali.example.com`),
 one for the registry (`cr.skali.example.com`), and one per application

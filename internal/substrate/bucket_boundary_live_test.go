@@ -90,6 +90,12 @@ func runBucketPermissions(t *testing.T, fixture *bucketLiveFixture) {
 	require.Equal(t, payload, read)
 	_, err = s3.PutObject(ctx, foreign, "own", bytes.NewReader(payload), int64(len(payload)), minio.PutObjectOptions{})
 	require.Equal(t, "AccessDenied", minio.ToErrorResponse(err).Code, "cross-bucket write: %v", err)
+	// Only the internal registry uses Distribution's private canned ACL.
+	for _, acl := range []string{"private", "public-read"} {
+		_, err = s3.PutObject(ctx, bucket, "acl", bytes.NewReader(payload), int64(len(payload)),
+			minio.PutObjectOptions{UserMetadata: map[string]string{"X-Amz-Acl": acl}})
+		require.Equal(t, "AccessDenied", minio.ToErrorResponse(err).Code, "tenant ACL %s: %v", acl, err)
+	}
 	foreignObject, err := s3.GetObject(ctx, foreign, "own", minio.GetObjectOptions{})
 	if err == nil {
 		// GetObject is lazy; the first read carries the verdict.

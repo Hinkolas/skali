@@ -113,7 +113,7 @@ jobs:
       # from Docker Hub and ECR Public hit the shared runners' IP limits and
       # failed whole runs. Bump it in .github/mirrored-images.txt first.
       postgres:
-        image: ghcr.io/hinkolas/mirror/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        image: ghcr.io/hinkolas/mirror/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_USER: dev
           POSTGRES_PASSWORD: dev

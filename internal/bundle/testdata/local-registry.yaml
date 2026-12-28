@@ -45,7 +45,7 @@ spec:
       priorityClassName: skali-critical
       containers:
         - name: registry
-          image: registry:3.1.2
+          image: registry:3.1.5
           ports:
             - containerPort: 5000
           volumeMounts:

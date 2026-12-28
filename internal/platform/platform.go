@@ -11,12 +11,12 @@ import "slices"
 // pool, tenant object, and credential Secret.
 const Namespace = "skali-platform"
 
-// S3Service and S3Port address the shared S3 gateway (the SeaweedFS filer's
-// embedded S3 API) inside Namespace. Bucket routes point the edge at it
-// from environment namespaces.
+// The SeaweedFS filer deployment serves the shared S3 gateway. Bucket
+// routes point the edge at its Service from environment namespaces.
 const (
-	S3Service = "seaweed-s3"
-	S3Port    = 8333
+	FilerDeployment = "seaweed-filer"
+	S3Service       = "seaweed-s3"
+	S3Port          = 8333
 )
 
 // InternalS3Endpoint is the in-cluster S3 gateway URL every bucket

@@ -75,7 +75,6 @@ var bucketAdministrationActions = []string{
 	"s3:PutLifecycleConfiguration",
 	"s3:PutBucketVersioning",
 	"s3:PutBucketAcl",
-	"s3:PutObjectAcl",
 	"s3:PutBucketTagging",
 	"s3:DeleteBucketTagging",
 	"s3:PutBucketNotification",
@@ -89,16 +88,41 @@ var bucketAdministrationActions = []string{
 // Write) from the settings Skali reconciles. The policy names the
 // identity's principal, so the platform identity keeps administering.
 func BucketPolicy(bucket string) string {
-	document := map[string]any{
-		"Version": "2012-10-17",
-		"Statement": []map[string]any{{
-			"Sid":       "SkaliOwnsBucketConfiguration",
-			"Effect":    "Deny",
-			"Principal": map[string]any{"AWS": PrincipalARN(bucket)},
-			"Action":    bucketAdministrationActions,
-			"Resource":  []string{"arn:aws:s3:::" + bucket, "arn:aws:s3:::" + bucket + "/*"},
-		}},
+	return bucketPolicy(bucket, false)
+}
+
+// RegistryBucketPolicy permits Distribution's private canned ACL. SeaweedFS
+// checks the ACL separately for writes and copies, and resolves the multipart
+// initiation check as PutObject. Never grant the identity blanket WriteAcp.
+func RegistryBucketPolicy(bucket string) string {
+	return bucketPolicy(bucket, true)
+}
+
+func bucketPolicy(bucket string, registry bool) string {
+	principal := map[string]string{"AWS": PrincipalARN(bucket)}
+	resource := "arn:aws:s3:::" + bucket
+	denied := bucketAdministrationActions
+	if !registry {
+		denied = append(denied, "s3:PutObjectAcl")
 	}
+	statements := []map[string]any{{
+		"Sid":       "SkaliOwnsBucketConfiguration",
+		"Effect":    "Deny",
+		"Principal": principal,
+		"Action":    denied,
+		"Resource":  []string{resource, resource + "/*"},
+	}}
+	if registry {
+		statements = append(statements, map[string]any{
+			"Sid":       "RegistryPrivateWrites",
+			"Effect":    "Allow",
+			"Principal": principal,
+			"Action":    []string{"s3:PutObjectAcl", "s3:PutObject"},
+			"Resource":  []string{resource + "/*"},
+			"Condition": map[string]any{"StringEquals": map[string]string{"s3:x-amz-acl": "private"}},
+		})
+	}
+	document := map[string]any{"Version": "2012-10-17", "Statement": statements}
 	data, err := json.Marshal(document)
 	if err != nil {
 		panic(err) // a fixed document; cannot fail

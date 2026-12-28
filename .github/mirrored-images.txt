@@ -1,13 +1,13 @@
 # Images that CI and the release pull, copied by .github/workflows/mirror.yml
 # to ghcr.io/hinkolas/mirror/<name>:<tag> with the same digest. One Docker Hub
 # image per line, pinned by tag and digest; the copy keeps the last path
-# segment and the tag, so ghcr.io/hinkolas/mirror/postgres:17.11@sha256:...
+# segment and the tag, so ghcr.io/hinkolas/mirror/postgres:17.12@sha256:...
 # below. The workflow pulls each digest from the first of Google's mirror,
 # Docker Hub, and (for official images) ECR Public that serves it.
 #
 # To bump an image: change its line here and push, wait for the mirror run,
 # then update the references (ci.yml, release.yml, the release Dockerfile).
-library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
-library/alpine:3.24.3@sha256:b3413572228e34bd1c9245f5565e6cd127005655e8a7899aef33d8e83255c9e6
+library/postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
+moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c

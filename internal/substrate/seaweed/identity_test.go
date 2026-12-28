@@ -93,6 +93,32 @@ func TestBucketPolicyDeniesAdministrationForTheBucketIdentity(t *testing.T) {
 	require.NotContains(t, statement.Action, "s3:GetObject")
 }
 
+func TestRegistryPolicyAllowsOnlyPrivateACLsOnItsObjects(t *testing.T) {
+	t.Parallel()
+	const bucket = "registry"
+	var policy struct {
+		Statement []struct {
+			Effect           string
+			Principal        map[string]string
+			Action, Resource []string
+			Condition        map[string]map[string]string
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(RegistryBucketPolicy(bucket)), &policy))
+	require.Len(t, policy.Statement, 2)
+	deny, allow := policy.Statement[0], policy.Statement[1]
+	require.Equal(t, "Deny", deny.Effect)
+	require.Contains(t, deny.Action, "s3:PutBucketAcl")
+	require.Contains(t, deny.Action, "s3:PutBucketPolicy")
+	require.NotContains(t, deny.Action, "s3:PutObjectAcl")
+	require.Equal(t, "Allow", allow.Effect)
+	require.Equal(t, map[string]string{"AWS": PrincipalARN(bucket)}, allow.Principal)
+	require.Equal(t, deny.Principal, allow.Principal)
+	require.ElementsMatch(t, []string{"s3:PutObjectAcl", "s3:PutObject"}, allow.Action)
+	require.Equal(t, []string{"arn:aws:s3:::registry/*"}, allow.Resource)
+	require.Equal(t, map[string]map[string]string{"StringEquals": {"s3:x-amz-acl": "private"}}, allow.Condition)
+}
+
 func TestSamePolicyIsStructural(t *testing.T) {
 	t.Parallel()
 	require.True(t, samePolicy(`{"Version":"2012-10-17", "Statement": []}`, `{"Statement":[],"Version":"2012-10-17"}`))

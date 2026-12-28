@@ -2,6 +2,7 @@ package seaweed
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -32,6 +33,33 @@ func (f *fakeDoer) ServiceAddress(context.Context, string, string, int) (string,
 }
 
 func (f *fakeDoer) ForgetServiceAddress(string, string, int) {}
+
+type collectionDoer struct {
+	fakeDoer
+	t *testing.T
+}
+
+func (d *collectionDoer) ServiceProxyDo(_ context.Context, method, _, service string, port int, path string, query url.Values, _ []byte) ([]byte, int, error) {
+	require.Equal(d.t, http.MethodDelete, method)
+	require.Equal(d.t, MasterService, service)
+	require.Equal(d.t, MasterPort, port)
+	require.Equal(d.t, "/col/delete", path)
+	require.Equal(d.t, url.Values{"collection": {"b-files-1"}}, query)
+	return d.body, d.status, nil
+}
+
+func TestDeleteCollection(t *testing.T) {
+	t.Parallel()
+	d := &collectionDoer{t: t}
+	c := NewClient(d, "skali-platform")
+	d.status = http.StatusNoContent
+	require.NoError(t, c.DeleteCollection(t.Context(), "b-files-1"))
+	d.status = http.StatusMethodNotAllowed
+	require.ErrorContains(t, c.DeleteCollection(t.Context(), "b-files-1"), "405")
+	d.status = http.StatusBadRequest
+	d.body = []byte(`{"error":"collection does not exist"}`)
+	require.NoError(t, c.DeleteCollection(t.Context(), "b-files-1"))
+}
 
 // One S3 client serves every call for an address and keypair, so the
 // calls share its connections; a new keypair or address builds another.

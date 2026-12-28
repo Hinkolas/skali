@@ -85,7 +85,7 @@
 		>
 			<span>
 				Then run <code class="font-mono text-text-primary">sudo skali cluster</code> on a Debian or Ubuntu
-				24.04 server and follow the prompts. Ubuntu 26.04 and newer are not supported yet.
+				24.04 server and follow the prompts. Ubuntu 26.04 requires Skali v0.1.5-rc.5 or newer.
 			</span>
 			<span class="flex flex-wrap gap-x-7 gap-y-3">
 				<span class="text-text-faint">

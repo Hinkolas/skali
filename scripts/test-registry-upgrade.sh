@@ -13,7 +13,7 @@ esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 old=v0.1.4
-target=${SKALI_TEST_UPGRADE_TARGET:-v0.1.5-rc.4}
+target=${SKALI_TEST_UPGRADE_TARGET:-v0.1.5-rc.5}
 [[ "$target" =~ ^v0\.1\.5(-rc\.[0-9]+)?$ ]] || { echo "Expected v0.1.5 or a v0.1.5 release candidate" >&2; exit 2; }
 image=ghcr.io/hinkolas/skalid
 guest=/tmp/rehearsal
@@ -44,6 +44,7 @@ esac
 mkdir "$work"/{src,old,new}
 git archive "$old" | tar -xf - -C "$work/src"
 build() {
+  go run ./cmd/skali-schema --schema release --version "$1" --output "$work/$2/release.json"
   CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build \
     -ldflags "-X github.com/Hinkolas/skali/internal/version.Version=$1" \
     -o "$work/$2/" ./cmd/skali ./cmd/skali-hostd
@@ -67,7 +68,7 @@ stage_release() {
   mkdir -p "$dir"
   cp "$1/skali-hostd" "$dir/skali-hostd_linux_$3"
   (cd "$dir"; sha256sum skali-hostd_linux_* > checksums.txt
-   printf '{"version":"%s","k3s":"v1.36.5+k3s1"}\n' "$2" >release.json)
+   cp "/tmp/rehearsal/$1/release.json" release.json)
 }
 stage_release old v0.1.4 "$1"
 stage_release new "$2" "$1"

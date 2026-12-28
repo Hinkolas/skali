@@ -293,3 +293,27 @@ func TestRegistryApprovalForExactTarget(t *testing.T) {
 	require.NotEmpty(t, token)
 	require.Contains(t, token, "v0.1.5")
 }
+
+func TestObserveUpdateAcrossKubernetesRestart(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected request %s", r.Method)
+		}
+		calls++
+		if calls == 1 {
+			_ = json.NewEncoder(w).Encode(updates.Status{Reason: "cluster state unavailable: service unavailable", Summary: updates.Summary{State: "unknown"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(updates.Status{Managed: true, Operation: &updates.OperationState{ID: "original", Phase: "complete", TargetVersion: "v0.1.5-rc.5"}, Summary: updates.Summary{State: "current"}})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	err := waitAPIUpdate(ctx, &out, client.New(server.URL, "token", client.Caller{UserAgent: "test"}), "original")
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "Reconnecting")
+	require.Contains(t, out.String(), "Cluster updated to v0.1.5-rc.5")
+}

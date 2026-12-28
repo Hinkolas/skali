@@ -69,22 +69,24 @@ func runBucketCORSAndUploads(t *testing.T, fixture *bucketLiveFixture) {
 	require.NoError(t, err)
 	web := &http.Client{Timeout: 30 * time.Second}
 	t.Cleanup(web.CloseIdleConnections)
-	preflight := func(origin string) *http.Response {
+	preflight := func(origin, headers string) *http.Response {
 		t.Helper()
 		request, err := http.NewRequestWithContext(ctx, http.MethodOptions, signed.String(), nil)
 		require.NoError(t, err)
 		request.Header.Set("Origin", origin)
 		request.Header.Set("Access-Control-Request-Method", http.MethodPut)
-		request.Header.Set("Access-Control-Request-Headers", "content-type")
+		if headers != "" {
+			request.Header.Set("Access-Control-Request-Headers", headers)
+		}
 		response, err := web.Do(request)
 		require.NoError(t, err)
 		response.Body.Close()
 		return response
 	}
 	requireEventually(t, time.Minute, func() bool {
-		return preflight("https://foreign.example").StatusCode == http.StatusForbidden
+		return preflight("https://foreign.example", "content-type").StatusCode == http.StatusForbidden
 	}, "a foreign origin's preflight was never refused")
-	listed := preflight("https://app.example")
+	listed := preflight("https://app.example", "content-type")
 	require.Equal(t, http.StatusOK, listed.StatusCode)
 	require.Equal(t, "https://app.example", listed.Header.Get("Access-Control-Allow-Origin"))
 	require.Equal(t, "GET, PUT", listed.Header.Get("Access-Control-Allow-Methods"))
@@ -115,9 +117,12 @@ func runBucketCORSAndUploads(t *testing.T, fixture *bucketLiveFixture) {
 	require.NotNil(t, status)
 	require.Equal(t, []string{"cors"}, status.ConfigurationDrift)
 	requireEventually(t, time.Minute, func() bool {
-		return preflight("https://admin.example").StatusCode == http.StatusOK
+		return preflight("https://admin.example", "").StatusCode == http.StatusOK
 	}, "the added origin never took effect")
-	require.Equal(t, http.StatusForbidden, preflight("https://foreign.example").StatusCode)
+	// The new rule also removed allowedHeaders. A preflight requesting
+	// content-type must now fail, even from the newly admitted origin.
+	require.Equal(t, http.StatusForbidden, preflight("https://admin.example", "content-type").StatusCode)
+	require.Equal(t, http.StatusForbidden, preflight("https://foreign.example", "").StatusCode)
 	require.Empty(t, observeBucket().ConfigurationDrift, "a converged bucket is a read-only pass")
 
 	// Abandoned multipart uploads: one started before the threshold is

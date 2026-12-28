@@ -1,6 +1,6 @@
 #!/bin/sh
-# Vendored copy of https://get.k3s.io, fetched 2026-10-23 for the pinned
-# k3s release v1.36.5+k3s1. Refresh this asset whenever the pin in
+# Vendored copy of https://get.k3s.io, fetched 2026-12-28 for the pinned
+# k3s release v1.36.8+k3s1. Refresh this asset whenever the pin in
 # internal/installer/installer.go moves.
 set -e
 set -o noglob
@@ -127,7 +127,7 @@ verify_system() {
         HAS_OPENRC=true
         return
     fi
-    if [ -x /bin/systemctl ] || type systemctl > /dev/null 2>&1; then
+    if [ -x /bin/systemctl ] || command -v systemctl > /dev/null 2>&1; then
         HAS_SYSTEMD=true
         return
     fi
@@ -197,6 +197,21 @@ setup_env() {
     verify_k3s_url
 
     CMD_K3S_EXEC="${CMD_K3S}$(quote_indent "$@")"
+
+    # --- arguments are written to the service file, which local users can read ---
+    for arg in "$@"; do
+        case "${arg}" in
+            (-*)
+                flag="${arg%%=*}"
+                flag="${flag#-}"
+                case "${flag#-}" in
+                    (token|t|agent-token|datastore-endpoint|etcd-s3-access-key|etcd-s3-secret-key|etcd-s3-session-token|etcd-s3-proxy|vpn-auth)
+                        warn "${arg%%=*} is stored in the service file in plain text; use a config file or K3S_ environment variable to keep its value out of the service file"
+                    ;;
+                esac
+            ;;
+        esac
+    done
 
     # --- use systemd name if defined or create default ---
     if [ -n "${INSTALL_K3S_NAME}" ]; then
@@ -408,7 +423,7 @@ get_k3s_selinux_version() {
             fatal "Incorrect downloader executable '$DOWNLOADER'"
             ;;
     esac
-    for i in {1..3}; do
+    for i in 1 2 3; do
         set +e
         if [ "${rpm_channel}" = "testing" ]; then
             version=$(timeout 5 ${DOWNLOADER} ${DOWNLOADER_OPTS} https://api.github.com/repos/k3s-io/k3s-selinux/releases |  grep browser_download_url | awk '{ print $2 }' | grep -oE "[^\/]+${rpm_target}\.noarch\.rpm" | head -n 1)
@@ -641,6 +656,11 @@ setup_selinux() {
 
     if [ "$INSTALL_K3S_SKIP_SELINUX_RPM" = true ] || can_skip_download_selinux || [ ! -d /usr/share/selinux ]; then
         info "Skipping installation of SELinux RPM"
+        if [ -f /usr/share/selinux/packages/k3s.pp ] && ! $SUDO chcon -u system_u -r object_r -t container_runtime_exec_t ${BIN_DIR}/k3s >/dev/null 2>&1; then
+            if $SUDO grep '^\s*SELINUX=enforcing' /etc/selinux/config >/dev/null 2>&1; then
+                warn "Failed to apply container_runtime_exec_t to ${BIN_DIR}/k3s"
+            fi
+        fi
         return
     fi
 
@@ -979,7 +999,7 @@ zypper_remove_selinux_rpm() {
 dnf_remove_selinux_rpm() {
     package_manager=dnf
     # yum is only needed for rhel 7, which is EOM since 2024 anyway
-    if ! type dnf >/dev/null 2>&1; then
+    if ! command -v dnf >/dev/null 2>&1; then
         package_manager=yum
     fi
     \$package_manager remove -y k3s-selinux
@@ -999,11 +1019,11 @@ elif [ "\${ID:-}" = fedora ] || [ "\$(expr "\${ID_LIKE}" : ".*fedora.*\|.*rhel.*
         dnf_remove_selinux_rpm
     fi
 # if we did not match yet just check for package managers commonly found on selinux-enabled distributions
-elif type rpm-ostree >/dev/null 2>&1; then
+elif command -v rpm-ostree >/dev/null 2>&1; then
     \$rpm_ostree_uninstall_cmd
-elif type zypper >/dev/null 2>&1; then
+elif command -v zypper >/dev/null 2>&1; then
     zypper_remove_selinux_rpm
-elif type yum >/dev/null 2>&1; then
+elif command -v yum >/dev/null 2>&1; then
     dnf_remove_selinux_rpm
 elif [ -d /usr/share/selinux ]; then
     echo '[WARN] Automatic removal of "k3s-selinux" package not possible, please remove it manually.' >&2
