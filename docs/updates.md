@@ -19,6 +19,18 @@ on each node. Allow for API interruptions and PostgreSQL pod restarts during
 the CloudNativePG operator update. The PostgreSQL versions stay at 17.12
 and 18.7. [Upgrade Skali before moving hosts to Ubuntu 26.04](limitations.md#ubuntu-2604-needs-an-updated-container-runtime).
 
+Existing S3 registries keep their data and skip the filesystem copy. The
+upgrade waits for the new daemon to reconcile the registry policy and
+for the SeaweedFS filers to finish rolling out. For browser uploads, list
+every header requested by the browser in the bucket’s `cors.allowedHeaders`,
+including `content-type` when needed. The new gateway rejects preflight
+requests for undeclared headers.
+
+If an older CLI reports that the operation is no longer current while k3s
+restarts, check Software Update once the API is reachable. If the same
+target is still running, repeat the original command with `--wait` to
+reconnect. Keep the terminal open through the registry approval step.
+
 ## v0.1.3 support scope
 
 Managed cluster hosts run Linux (Debian or Ubuntu 24.04 LTS), with local-path storage

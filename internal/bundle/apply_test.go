@@ -24,6 +24,7 @@ import (
 
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/layout"
+	"github.com/Hinkolas/skali/internal/platform"
 	"github.com/Hinkolas/skali/internal/registrys3"
 )
 
@@ -181,4 +182,29 @@ func TestInterruptedRegistryInitRefusesBackendSwitch(t *testing.T) {
 	a.Client.Clientset = k8sfake.NewSimpleClientset(secret)
 	require.NoError(t, a.checkRegistryBackend(t.Context(), layout.RegistryS3, ""))
 	require.ErrorContains(t, a.checkRegistryBackend(t.Context(), layout.RegistryFilesystem, ""), "migration")
+}
+
+func TestRegistryRolloutWaitsForCurrentStorageAndFiler(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const release = "v0.1.5-rc.5"
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Namespace: Namespace, Name: registrys3.Secret,
+		Annotations: map[string]string{registrys3.ReconciledBy: "v0.1.5-rc.4"},
+	}}
+	filer := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: platform.Namespace, Name: platform.FilerDeployment, Generation: 2},
+		Status:     appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 1, AvailableReplicas: 1, UpdatedReplicas: 1},
+	}
+	client := k8sfake.NewSimpleClientset(secret, filer)
+	a := &Applier{Client: &kube.Client{Clientset: client}, PollInterval: time.Millisecond, WaitTimeout: 40 * time.Millisecond}
+	require.ErrorContains(t, a.waitRegistryRollout(ctx, release), "registry storage reconciliation")
+	secret.Annotations[registrys3.ReconciledBy] = release
+	_, err := client.CoreV1().Secrets(Namespace).Update(ctx, secret, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.ErrorContains(t, a.waitRegistryRollout(ctx, release), "deployment "+platform.FilerDeployment)
+	filer.Status.ObservedGeneration = filer.Generation
+	_, err = client.AppsV1().Deployments(platform.Namespace).UpdateStatus(ctx, filer, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.NoError(t, a.waitRegistryRollout(ctx, release))
 }

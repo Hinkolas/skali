@@ -30,7 +30,7 @@ const StoreName = "seaweed"
 const (
 	MasterService = "seaweed-master"
 	VolumeApp     = "seaweed-volume"
-	FilerService  = "seaweed-filer"
+	FilerService  = platform.FilerDeployment
 	S3Service     = platform.S3Service
 	// S3ExternalService is the dev NodePort in front of the S3 gateway:
 	// the loopback endpoint host-run applications and the developer's

@@ -15,6 +15,7 @@ import (
 	"github.com/Hinkolas/skali/internal/kube"
 	"github.com/Hinkolas/skali/internal/registrys3"
 	"github.com/Hinkolas/skali/internal/substrate/seaweed"
+	"github.com/Hinkolas/skali/internal/version"
 )
 
 const (
@@ -115,12 +116,15 @@ func (c *Controller) ensureRegistryStorage(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("check bucket access: %w", err)
 	}
 	secret := &corev1.Secret{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
-		ObjectMeta: metav1.ObjectMeta{Name: registrys3.Secret, Namespace: bundle.Namespace},
-		Data:       map[string][]byte{registrys3.Access: []byte(access), registrys3.Key: []byte(key), registrys3.HTTPSecret: []byte(signing)},
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: registrys3.Secret, Namespace: bundle.Namespace,
+			Annotations: map[string]string{registrys3.ReconciledBy: version.Version},
+		},
+		Data: map[string][]byte{registrys3.Access: []byte(access), registrys3.Key: []byte(key), registrys3.HTTPSecret: []byte(signing)},
 	}
 	if previous != "" {
-		secret.Annotations = map[string]string{registryPreviousKey: previous}
+		secret.Annotations[registryPreviousKey] = previous
 	}
 	if _, err := c.deps.Cluster.ApplyAs(ctx, secret, kube.FieldManagerPlatform, false); err != nil {
 		return false, err
@@ -176,7 +180,7 @@ func (c *Controller) rollRegistryCredential(ctx context.Context, secret *corev1.
 	if err := c.deps.Seaweed.EnsureIdentity(ctx, identity); err != nil {
 		return false, err
 	}
-	secret.Annotations = nil
+	delete(secret.Annotations, registryPreviousKey)
 	_, err = c.deps.Cluster.ApplyAs(ctx, secret, kube.FieldManagerPlatform, false)
 	return false, err
 }

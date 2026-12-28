@@ -15,6 +15,7 @@ import (
 	"github.com/Hinkolas/skali/internal/layout"
 	"github.com/Hinkolas/skali/internal/platform"
 	"github.com/Hinkolas/skali/internal/registrys3"
+	"github.com/Hinkolas/skali/internal/version"
 )
 
 // Progress narrates converge stages: Start begins a stage, Done concludes
@@ -182,6 +183,13 @@ func Converge(ctx context.Context, client *kube.Client, profile Profile, progres
 	progress.Done(profile.SkalidImage)
 	if s3 {
 		progress.Start("Wait for registry bucket and credentials")
+		// An upgrade may still be serving the previous gateway with a
+		// working Secret. Older or custom daemons may not stamp the Secret.
+		if release, ok := version.PublishedSkalidVersion(profile.SkalidImage); ok && release == version.Version {
+			if err := applier.waitRegistryRollout(ctx, release); err != nil {
+				return err
+			}
+		}
 		if err := applier.WaitRegistryStorage(ctx); err != nil {
 			return err
 		}
@@ -317,6 +325,25 @@ func registryStages(objects []unstructured.Unstructured, s3 bool) (before, after
 		}
 	}
 	return before, after
+}
+
+// Wait for this release to reconcile the storage policy, then for every
+// filer replica to finish rolling before testing authenticated S3 access.
+func (a *Applier) waitRegistryRollout(ctx context.Context, release string) error {
+	err := a.wait(ctx, "registry storage reconciliation by "+release, func(ctx context.Context) (bool, error) {
+		secret, err := a.Client.Clientset.CoreV1().Secrets(Namespace).Get(ctx, registrys3.Secret, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return secret.Annotations[registrys3.ReconciledBy] == release, nil
+	})
+	if err != nil {
+		return err
+	}
+	return a.WaitDeploymentReady(ctx, platform.Namespace, platform.FilerDeployment)
 }
 
 // WaitRegistryStorage checks the live S3 gateway even when an old Secret

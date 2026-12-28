@@ -21,6 +21,10 @@ const (
 	Access     = "REGISTRY_STORAGE_S3_ACCESSKEY"
 	Key        = "REGISTRY_STORAGE_S3_SECRETKEY"
 	HTTPSecret = "REGISTRY_HTTP_SECRET"
+
+	// ReconciledBy identifies the skalid release that last verified the
+	// gateway, bucket configuration and credentials before publication.
+	ReconciledBy = "skali.dev/registry-storage-reconciled-by"
 )
 
 // MigrationRoot isolates retries from abandoned or older migrations.
