@@ -346,6 +346,9 @@ func (c *Controller) ensureObjectStore(ctx context.Context, row store.ObjectStor
 		if err := c.ensurePlatformIdentity(ctx); err != nil {
 			return 0, err
 		}
+		if err := c.deps.Seaweed.EnsureInlineConf(ctx); err != nil {
+			return 0, fmt.Errorf("substrate: migrate filer configuration: %w", err)
+		}
 		if c.cfg.RegistryS3 {
 			pending, err := c.ensureRegistryStorage(ctx)
 			if err != nil {

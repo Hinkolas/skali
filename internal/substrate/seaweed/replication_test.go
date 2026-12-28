@@ -18,12 +18,13 @@ import (
 type confDoer struct {
 	fakeDoer
 	conf    []byte
+	chunked bool
 	puts    [][]byte
 	scripts []string
 	output  string
 }
 
-func (d *confDoer) ServiceProxyDo(_ context.Context, method, _, _ string, _ int, path string, _ url.Values, body []byte) ([]byte, int, error) {
+func (d *confDoer) ServiceProxyDo(_ context.Context, method, _, _ string, _ int, path string, query url.Values, body []byte) ([]byte, int, error) {
 	if path != FilerConfPath {
 		return nil, http.StatusNotFound, nil
 	}
@@ -32,8 +33,15 @@ func (d *confDoer) ServiceProxyDo(_ context.Context, method, _, _ string, _ int,
 		if d.conf == nil {
 			return nil, http.StatusNotFound, nil
 		}
+		if query.Get("metadata") == "true" {
+			if d.chunked {
+				return []byte(`{"chunks":[{"size":66}]}`), http.StatusOK, nil
+			}
+			return []byte(`{"chunks":null}`), http.StatusOK, nil
+		}
 		return d.conf, http.StatusOK, nil
 	case http.MethodPut:
+		d.chunked = query.Get("saveInside") != "true"
 		d.conf = append([]byte(nil), body...)
 		d.puts = append(d.puts, d.conf)
 		return nil, http.StatusCreated, nil
@@ -44,6 +52,27 @@ func (d *confDoer) ServiceProxyDo(_ context.Context, method, _, _ string, _ int,
 func (d *confDoer) ExecInPod(_ context.Context, _, _, _ string, command []string) (string, error) {
 	d.scripts = append(d.scripts, command[len(command)-1])
 	return d.output, nil
+}
+
+func TestEnsureInlineConf(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := &confDoer{}
+	client := NewClient(d, "skali-platform")
+	require.NoError(t, client.EnsureInlineConf(ctx))
+	require.Empty(t, d.puts, "a missing configuration needs no migration")
+
+	d.chunked = true
+	d.conf = []byte(`{"locations":[`)
+	require.Error(t, client.EnsureInlineConf(ctx))
+	require.Empty(t, d.puts, "a failed read must never overwrite the existing configuration")
+
+	previous := []byte(`{"locations":[{"locationPrefix":"/buckets/","replication":"001","volumeGrowthCount":1},{"locationPrefix":"/buckets/full/","readOnly":true}]}`)
+	d.conf = previous
+	require.NoError(t, client.EnsureInlineConf(ctx))
+	require.False(t, d.chunked)
+	require.NoError(t, client.EnsureInlineConf(ctx))
+	require.Equal(t, [][]byte{previous}, d.puts, "preserve every field and rewrite only once")
 }
 
 // TestEnsureReplicationPathWritesOnce: the first call creates the buckets
@@ -63,6 +92,7 @@ func TestEnsureReplicationPathWritesOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Len(t, doer.puts, 1)
+	require.False(t, doer.chunked)
 	var conf FilerConf
 	require.NoError(t, json.Unmarshal(doer.puts[0], &conf))
 	require.Equal(t, []PathConf{quota, {LocationPrefix: BucketsPrefix, Replication: "001"}}, conf.Locations)

@@ -403,7 +403,50 @@ func (c *Client) UpdateConf(ctx context.Context, fn func(*FilerConf) bool) error
 	if err != nil {
 		return err
 	}
-	_, status, err := c.filer(ctx, http.MethodPut, FilerConfPath, nil, data)
+	return c.writeConfLocked(ctx, data)
+}
+
+// EnsureInlineConf migrates filer.conf written by older filers. The 4.59
+// gateway reads lifecycle rules from the inline entry and fails if the
+// document still lives in chunks, even when the replication rule matches.
+// Keep the original bytes, including any fields unknown to Skali.
+func (c *Client) EnsureInlineConf(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, status, err := c.filer(ctx, http.MethodGet, FilerConfPath, url.Values{"metadata": {"true"}}, nil)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return nil
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("seaweed: read filer.conf metadata: status %d", status)
+	}
+	var entry struct {
+		Chunks []json.RawMessage `json:"chunks"`
+	}
+	if err := json.Unmarshal(data, &entry); err != nil {
+		return fmt.Errorf("seaweed: parse filer.conf metadata: %w", err)
+	}
+	if len(entry.Chunks) == 0 {
+		return nil
+	}
+	data, status, err = c.filer(ctx, http.MethodGet, FilerConfPath, nil, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("seaweed: read filer.conf for migration: status %d", status)
+	}
+	if !json.Valid(data) {
+		return errors.New("seaweed: cannot migrate filer.conf: invalid JSON")
+	}
+	return c.writeConfLocked(ctx, data)
+}
+
+func (c *Client) writeConfLocked(ctx context.Context, data []byte) error {
+	_, status, err := c.filer(ctx, http.MethodPut, FilerConfPath, url.Values{"saveInside": {"true"}}, data)
 	if err != nil {
 		return err
 	}
