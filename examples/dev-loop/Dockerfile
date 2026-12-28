@@ -1,4 +1,5 @@
-FROM python:3.12-alpine
+FROM python:3.12-alpine3.25
+RUN apk upgrade --no-cache busybox sqlite-libs
 WORKDIR /srv
 COPY index.html .
 EXPOSE 8080
