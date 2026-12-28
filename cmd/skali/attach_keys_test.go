@@ -140,6 +140,9 @@ func TestAttachViewStaysLiveWhileTheServerStalls(t *testing.T) {
 	started := time.Now().Add(-5 * time.Second)
 
 	t.Run("a stalled poll", func(t *testing.T) {
+		// Only the styled terminal view renders a spinner and live durations.
+		t.Setenv("TERM", "xterm-256color")
+		t.Setenv("NO_COLOR", "")
 		f := newStallingRuns(t, client.Run{ID: "r1", Kind: "deployment", Status: "running"},
 			client.Step{ID: "s1", Key: "rollout", Title: "Roll out api", Status: "running", StartedAt: &started})
 		f.mu.Lock()
