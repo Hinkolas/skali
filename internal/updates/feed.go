@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Hinkolas/skali/internal/version"
@@ -102,10 +103,11 @@ type Release struct {
 	K3s string `json:"k3s,omitempty"`
 }
 
-// Feed answers "what is the newest release on this channel". Nil, nil
-// means the channel has no release yet.
+// Feed selects eligible releases and rechecks a specific target before
+// starting a cluster update. Latest returns nil, nil for an empty channel.
 type Feed interface {
 	Latest(ctx context.Context, channel Channel) (*Release, error)
+	CheckTarget(ctx context.Context, target string) error
 }
 
 // GitHubFeed reads the releases API of the skali repository. Drafts never
@@ -125,6 +127,7 @@ type GitHubFeed struct {
 const DefaultFeedURL = "https://api.github.com/repos/" + version.ReleaseRepo + "/releases"
 
 type githubRelease struct {
+	Name        string    `json:"name"`
 	TagName     string    `json:"tag_name"`
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
@@ -136,6 +139,12 @@ type githubRelease struct {
 	} `json:"assets"`
 }
 
+// Keep this title convention in sync with install.sh. Editing a title
+// leaves the published tag and all recovery downloads intact.
+func (r githubRelease) withdrawn() bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimLeft(r.Name, " \t")), "[withdrawn]")
+}
+
 func (f *GitHubFeed) client() *http.Client {
 	if f.Client != nil {
 		return f.Client
@@ -143,11 +152,35 @@ func (f *GitHubFeed) client() *http.Client {
 	return &http.Client{Timeout: 15 * time.Second}
 }
 
-func (f *GitHubFeed) Latest(ctx context.Context, channel Channel) (*Release, error) {
-	url := f.URL
-	if url == "" {
-		url = DefaultFeedURL
+func (f *GitHubFeed) baseURL() string {
+	if f.URL == "" {
+		return DefaultFeedURL
 	}
+	return strings.TrimSuffix(f.URL, "/")
+}
+
+// CheckTarget also covers exact versions outside the latest listing. A
+// failed lookup cannot establish that the release is still eligible.
+func (f *GitHubFeed) CheckTarget(ctx context.Context, target string) error {
+	if !version.IsRelease(target) {
+		return fmt.Errorf("%q is not a tagged release", target)
+	}
+	body, err := f.get(ctx, f.baseURL()+"/tags/"+target, 4<<20)
+	if err != nil {
+		return fmt.Errorf("cannot verify release %s: %w", target, err)
+	}
+	var release githubRelease
+	if err := json.Unmarshal(body, &release); err != nil || release.TagName != target || release.Draft {
+		return fmt.Errorf("cannot verify published release %s in the update feed", target)
+	}
+	if release.withdrawn() {
+		return fmt.Errorf("release %s has been withdrawn; check for updates to find another release", target)
+	}
+	return nil
+}
+
+func (f *GitHubFeed) Latest(ctx context.Context, channel Channel) (*Release, error) {
+	url := f.baseURL()
 	body, err := f.get(ctx, url+"?per_page=30", 4<<20)
 	if err != nil {
 		return nil, classifyFeedError(err)
@@ -159,10 +192,10 @@ func (f *GitHubFeed) Latest(ctx context.Context, channel Channel) (*Release, err
 	var best *githubRelease
 	for index := range listed {
 		candidate := &listed[index]
-		if candidate.Draft || !version.IsRelease(candidate.TagName) {
+		if candidate.Draft || candidate.withdrawn() || !version.IsRelease(candidate.TagName) {
 			continue
 		}
-		if candidate.Prerelease && channel != ChannelBeta {
+		if channel != ChannelBeta && (candidate.Prerelease || version.IsPrerelease(candidate.TagName)) {
 			continue
 		}
 		if best == nil || version.Older(best.TagName, candidate.TagName) {

@@ -57,6 +57,8 @@ metadata() {
     function scalar(value) {
       if (depth == 1) {
         if (key[depth] == "tag_name") tag = value
+        # Match the release title only, never notes or asset names.
+        if (key[depth] == "name") withdrawn = (tolower(value) ~ /^[ \t]*\[withdrawn\]/)
         if (key[depth] == "draft") draft = value
         if (key[depth] == "prerelease") pre = value
       }
@@ -90,10 +92,10 @@ metadata() {
           else scalar(value)
         } else if (c == "{") {
           depth++; key[depth] = ""
-          if (depth == 1) { tag = ""; draft = "true"; pre = "true" }
+          if (depth == 1) { tag = ""; draft = "true"; pre = "true"; withdrawn = 0 }
           if (assets && depth == 2) { name = ""; id = "" }
         } else if (c == "}") {
-          if (mode == "releases" && depth == 1) printf "%s\t%s\t%s\n", tag, draft, pre
+          if (mode == "releases" && depth == 1) printf "%s\t%s\t%s\t%d\n", tag, draft, pre, withdrawn
           if (mode == "asset" && assets && depth == 2 && name == wanted && id ~ /^[0-9]+$/) print id
           depth--
           if (depth < 0) exit 1
@@ -124,11 +126,17 @@ if [ -z "$version" ]; then
   if [ -n "${SKALI_BASE_URL:-}" ]; then
     version=local
   else
+    withdrawn_tag=""
     if [ "$channel" = stable ]; then
       api_get "${API}/latest" "$tmp/release.json" \
         || fail "cannot find a stable release (use SKALI_CHANNEL=beta for prereleases; set GITHUB_TOKEN if GitHub rate-limits this address)"
       metadata releases < "$tmp/release.json" > "$tmp/releases.tsv" || fail "invalid release metadata"
-    else
+      withdrawn_tag=$(awk -F "\t" '$4 == 1 {print $1}' "$tmp/releases.tsv")
+    fi
+    # GitHub's latest stable release may have been withdrawn. In that case
+    # select from the listing and discard the old tag's private asset IDs.
+    if [ "$channel" = beta ] || [ -n "$withdrawn_tag" ]; then
+      rm -f "$tmp/release.json"
       page=1
       : > "$tmp/releases.tsv"
       while :; do
@@ -140,10 +148,11 @@ if [ -z "$version" ]; then
         page=$((page + 1))
       done
     fi
-    # The beta channel follows the highest published version, including stable
-    # releases. A newly published patch for an older line must not win.
-    version=$(awk -F "\t" -v channel="$channel" '
+    # Pick the highest eligible version. A newly published patch for an
+    # older line must not win.
+    version=$(awk -F "\t" -v channel="$channel" -v withdrawn="$withdrawn_tag" '
       $1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$/ && $2 == "false" {
+        if ($4 || $1 == withdrawn) next
         if (channel == "stable" && ($3 != "false" || index($1, "-"))) next
         split(substr($1, 2), parts, /[.-]/)
         rank[1] = parts[1] + 0; rank[2] = parts[2] + 0; rank[3] = parts[3] + 0

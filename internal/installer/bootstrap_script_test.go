@@ -25,6 +25,7 @@ import (
 func TestInstallScript(t *testing.T) {
 	type release struct {
 		Tag        string `json:"tag_name"`
+		Title      string `json:"name"`
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 		Body       string `json:"body"`
@@ -34,6 +35,8 @@ func TestInstallScript(t *testing.T) {
 	assetMetadata := json.RawMessage(`[{"name":"skali_linux_amd64","uploader":{"name":"skali_linux_amd64","id":999},"id":1},{"name":"skali-hostd_linux_amd64","id":2},{"name":"checksums.txt","id":3}]`)
 	candidates := []release{
 		{Tag: "v0.1.99"},
+		{Tag: "v0.4.0", Title: "[WITHDRAWN] v0.4.0"},
+		{Tag: "v0.5.0-rc.1", Prerelease: true, Title: "[withdrawn] v0.5.0-rc.1"},
 		{Tag: "v0.3.0-rc.2", Prerelease: true},
 		{Tag: "v0.3.0-rc.10", Prerelease: true, Body: `Fake metadata: {"tag_name":"v99.0.0","draft":false} and an escaped slash \\"`},
 		{Tag: "v9.0.0", Draft: true},
@@ -49,6 +52,10 @@ func TestInstallScript(t *testing.T) {
 		shell, pathHint                        string
 	}{
 		{name: "stable default", want: "v0.2.0"},
+		{name: "withdrawn latest stable", raw: `{"tag_name":"v0.4.0","name":"[Withdrawn] v0.4.0","draft":false,"prerelease":false}`, releases: candidates, want: "v0.1.99", private: true},
+		{name: "stale listing cannot restore withdrawn latest", raw: `{"tag_name":"v0.4.0","name":"[withdrawn]","draft":false,"prerelease":false}`, releases: []release{{Tag: "v0.4.0"}, {Tag: "v0.3.0"}}, want: "v0.3.0"},
+		{name: "all withdrawn", channel: "beta", releases: []release{{Tag: "v0.4.0", Title: "[withdrawn]"}}, failure: "no published release"},
+		{name: "only title matters", channel: "beta", releases: []release{{Tag: "v0.4.0", Body: "[withdrawn]", Assets: []map[string]string{{"name": "[withdrawn]"}}}}, want: "v0.4.0"},
 		{name: "mac zsh PATH setup", want: "v0.2.0", mac: true, shell: "/bin/zsh", pathHint: `>> "${ZDOTDIR:-$HOME}/.zshrc"`},
 		{name: "mac bash PATH setup", want: "v0.2.0", mac: true, shell: "/bin/bash", pathHint: `>> "$HOME/.bash_profile"`},
 		{name: "mac sh PATH setup", want: "v0.2.0", mac: true, shell: "/bin/sh", pathHint: `>> "$HOME/.profile"`},

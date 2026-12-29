@@ -101,6 +101,26 @@ completed `skalid` rollout all match the target exactly. Different versions
 during a rolling update are expected. An interrupted update is never considered
 complete merely because the Studio has already moved to the target.
 
+## Withdrawn releases
+
+Both channels skip GitHub releases whose title starts with `[withdrawn]`.
+This applies to Software update, automatic updates, `skali upgrade` and
+`install.sh` when choosing a version by channel.
+
+With scanning enabled, the daemon checks the exact tag again before
+starting a new cluster update, including `skali cluster upgrade --version`.
+If the tag was withdrawn or the lookup fails, the update does not start.
+A cached offer may still appear until the next scan. Use **Check for updates**
+to refresh it. Mirrors must serve GitHub-style release metadata at both
+`SKALI_UPDATE_FEED_URL` and `SKALI_UPDATE_FEED_URL/tags/<version>`.
+
+Withdrawal does not cancel an accepted update or downgrade an installation.
+Read the release notes before retrying or finishing a partially installed
+version. Those paths, explicit controller recovery, and exact CLI downloads
+remain available. Installations with scanning disabled make no feed checks.
+Versions through v0.1.5-rc.5 ignore the marker, so disable automatic
+updates on those clusters if you need to control when upgrades start.
+
 ## Finish or retry an update
 
 If the platform is alpha.4 while the recorded cluster or host services are

@@ -253,7 +253,8 @@ The daemon's daily scan reads the GitHub releases API (`SKALI_UPDATE_SCAN`,
 `SKALI_UPDATE_FEED_URL` in `.env.example`). A scan that fails is recorded
 with a kind (offline, not found, rate limited, unavailable, invalid) that the
 Software update page turns into a notice, and is retried hourly until the
-feed answers again; the last release found stays visible and updatable.
+feed answers again. The last release stays visible. New cluster upgrades
+require a successful check of the target tag when scanning is enabled.
 Version pins for k3s, k3d, CNPG, cert-manager, and SeaweedFS live in
 their packages next to their checksums; bump them together. A PostgreSQL
 pool image bump moves existing pools too; follow
@@ -265,6 +266,19 @@ release CI. Its manual `images=true` input also inventories and scans bundled,
 build and example images on both Linux architectures and
 uploads dated reports. Review findings and record dispositions against the
 actual candidate; a green source scan does not assess third-party images.
+
+### Withdraw a release
+
+Edit the GitHub release title to start with `[withdrawn]`, for example
+`[withdrawn] Skali v0.1.5-rc.1`. The prefix is case insensitive. Add the
+reason, affected versions and recovery advice to the release notes. Leave
+the tag, binaries, checksums and container images in place. Removing the
+prefix makes the release eligible again.
+
+The title is the switch. A warning in the notes alone has no effect on
+selection. Check both the releases listing and the entry for that tag
+after editing, including any mirrors. Older clients ignore the marker.
+See [withdrawn releases](updates.md#withdrawn-releases) for the limits.
 
 ## Layout
 

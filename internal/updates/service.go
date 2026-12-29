@@ -336,6 +336,14 @@ func (s *Service) Apply(ctx context.Context, target, approval string) (*Status, 
 	if err := ValidateTarget(current, target); err != nil {
 		return nil, err
 	}
+	// A cached offer (or an explicit version) may have been withdrawn.
+	// Finish only repairs components to a version already on this cluster.
+	finishing := current.Summary.Action == "finish" && current.Summary.TargetVersion == target
+	if s.Feed != nil && !finishing {
+		if err := s.Feed.CheckTarget(ctx, target); err != nil {
+			return nil, &BlockedError{Reason: err.Error()}
+		}
+	}
 	snapshot, err := s.Cluster.Snapshot(ctx)
 	if errors.Is(err, ErrNotManaged) {
 		return nil, &BlockedError{Reason: "updates from the Studio need a coordinator-managed cluster"}
