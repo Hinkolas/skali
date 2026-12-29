@@ -19,10 +19,13 @@ import (
 )
 
 type staticFeed struct {
-	release *Release
-	err     error
-	calls   int
+	release  *Release
+	err      error
+	calls    int
+	checkErr error
 }
+
+func (f *staticFeed) CheckTarget(context.Context, string) error { return f.checkErr }
 
 func (f *staticFeed) Latest(context.Context, Channel) (*Release, error) {
 	f.calls++
@@ -61,7 +64,7 @@ func TestServiceScansAndPersistsSettings(t *testing.T) {
 	require.Equal(t, FeedOffline, status.LastErrorKind)
 	require.Equal(t, "update servers unreachable: dial tcp: no route to host", status.LastError)
 	require.Equal(t, "v0.2.0", status.Latest.Version)
-	require.True(t, status.UpdateAvailable, "a known release stays actionable while the feed is down")
+	require.True(t, status.UpdateAvailable, "a known release stays visible while the feed is down")
 	feed.err = errors.New("garbage")
 	status, err = svc.Scan(ctx)
 	require.NoError(t, err)
@@ -220,7 +223,8 @@ func TestServiceAppliesThroughClusterState(t *testing.T) {
 
 	// The loop applies on its own when asked to, and stays quiet otherwise.
 	// Both clocks agree so aggregate freshness uses the same observation time.
-	auto := &Service{Store: st, Feed: &staticFeed{release: &Release{Version: "v0.3.0", PublishedAt: now}},
+	autoFeed := &staticFeed{release: &Release{Version: "v0.3.0", PublishedAt: now}}
+	auto := &Service{Store: st, Feed: autoFeed,
 		Cluster: managedCluster(t, now), Version: "v0.1.0"}
 	_, err = auto.UpdateSettings(ctx, ChannelStable, true)
 	require.NoError(t, err)
@@ -254,6 +258,24 @@ func TestServiceAppliesThroughClusterState(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+	// The listing still advertises this release, but it was withdrawn
+	// before the automatic update could start. Cached and pinned requests
+	// must pass the same check, even when the lookup fails.
+	autoFeed.checkErr = errors.New("release withdrawn")
+	auto.tick(ctx)
+	status, err = auto.Status(ctx)
+	require.NoError(t, err)
+	require.Nil(t, status.Summary.Approval)
+	require.Equal(t, "update", status.Summary.Action)
+	require.Nil(t, status.Operation)
+	_, err = auto.Apply(ctx, status.Latest.Version, "")
+	var blocked *BlockedError
+	require.ErrorAs(t, err, &blocked)
+	require.ErrorContains(t, err, "withdrawn")
+	autoFeed.checkErr = errors.New("cannot verify release")
+	_, err = auto.Apply(ctx, "v0.4.0", "")
+	require.ErrorContains(t, err, "cannot verify release")
+	autoFeed.checkErr = nil
 	auto.tick(ctx)
 	status, err = auto.Status(ctx)
 	require.NoError(t, err)
@@ -275,7 +297,7 @@ func TestServiceFinishesPlatformAheadWithoutFeedAndDoesNotRepairAutomatically(t 
 	require.Nil(t, status.Latest)
 	require.True(t, status.UpdateAvailable)
 	// Automatic updates never interpret an out-of-band platform upgrade as consent.
-	svc.Feed = &staticFeed{release: &Release{Version: "v0.3.0", PublishedAt: now}}
+	svc.Feed = &staticFeed{release: &Release{Version: "v0.3.0", PublishedAt: now}, checkErr: errors.New("withdrawn")}
 	_, err = svc.UpdateSettings(ctx, ChannelStable, true)
 	require.NoError(t, err)
 	svc.tick(ctx)
@@ -349,6 +371,7 @@ func TestRetryOfUnapprovedLegacyRequest(t *testing.T) {
 	require.NotNil(t, status.Summary.Approval)
 	require.True(t, status.Summary.Approval.Waiting)
 	token := status.Summary.Approval.Token
+	svc.Feed = &staticFeed{checkErr: errors.New("withdrawn")}
 	require.Contains(t, token, s.CurrentOperation)
 	for _, stale := range []string{"", initial} {
 		_, err := svc.Resume(ctx, stale)

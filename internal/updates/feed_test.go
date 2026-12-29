@@ -153,3 +153,56 @@ func TestGitHubFeedUserAgent(t *testing.T) {
 	require.True(t, strings.HasPrefix(agents[0], "skalid/"), "the daemon scan is the default identity")
 	require.Equal(t, "skali/v0.1.0", agents[1])
 }
+
+func TestGitHubFeedWithdrawal(t *testing.T) {
+	t.Parallel()
+	server := fakeGitHub(t, `[
+		{"tag_name":"v0.5.0-rc.2","name":"[withdrawn] Skali RC2","prerelease":true},
+		{"tag_name":"v0.5.0-rc.1","name":"Skali RC1","prerelease":true},
+		{"tag_name":"v0.4.0","name":" [WITHDRAWN] Skali v0.4.0"},
+		{"tag_name":"v0.3.0","body":"[withdrawn] older builds","assets":[{"name":"[withdrawn]"}]}
+	]`, nil)
+	feed := &GitHubFeed{URL: server.URL + "/releases"}
+	stable, err := feed.Latest(t.Context(), ChannelStable)
+	require.NoError(t, err)
+	require.Equal(t, "v0.3.0", stable.Version)
+	beta, err := feed.Latest(t.Context(), ChannelBeta)
+	require.NoError(t, err)
+	require.Equal(t, "v0.5.0-rc.1", beta.Version)
+
+	feed.URL = fakeGitHub(t, `[{"tag_name":"v0.4.0","name":"[Withdrawn]"}]`, nil).URL + "/releases"
+	none, err := feed.Latest(t.Context(), ChannelBeta)
+	require.NoError(t, err)
+	require.Nil(t, none)
+}
+
+func TestGitHubFeedCheckTarget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, response, wantErr string }{
+		{"available", `{"tag_name":"v0.4.0","name":"Skali v0.4.0"}`, ""},
+		{"withdrawn", `{"tag_name":"v0.4.0","name":"[withdrawn] v0.4.0"}`, "v0.4.0 has been withdrawn"},
+		{"mismatch", `{"tag_name":"v0.3.0"}`, "cannot verify"},
+		{"draft", `{"tag_name":"v0.4.0","draft":true}`, "cannot verify"},
+		{"invalid", `[broken`, "cannot verify"},
+		{"outage", "", "HTTP 503"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /releases/tags/v0.4.0", func(w http.ResponseWriter, _ *http.Request) {
+				if tc.response == "" {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				_, _ = w.Write([]byte(tc.response))
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			feed := &GitHubFeed{URL: server.URL + "/releases/"}
+			err := feed.CheckTarget(t.Context(), "v0.4.0")
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
+}
